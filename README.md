@@ -408,7 +408,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | `mise run pg:psql` | Run `psql` inside the PostgreSQL container. |
 | `mise run pg:admin` | Open pgAdmin in your default browser. |
 | `mise run pg:stop` | Stop both services and keep their containers and data. |
-| `mise run pg:clean` | **Delete PostgreSQL data and pgAdmin settings** and remove both containers. |
+| `mise run pg:clean` | Ask before removing both containers and **deleting their data**. |
 
 `pg:start` skips dependencies. Both `pg:start` and `pg:status` show the JDBC URL,
 a `psql` command, and the pgAdmin URL.
@@ -441,6 +441,22 @@ Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
 Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
 Type `\q` to exit.
+
+### Cleaning up
+
+Run `mise run pg:stop` to keep your data. To remove both containers and
+**permanently delete PostgreSQL data and pgAdmin settings**, run
+`mise run pg:clean`. Type `y` or `yes` to confirm, or press Enter to cancel.
+
+Without an interactive terminal, `pg:clean` exits with an error before making
+any changes unless you pass `--force`. Use this command to skip the prompt in
+automation.
+
+```bash
+mise run pg:clean --force
+```
+
+### Reusing the tasks
 
 To reuse the tasks, copy `.mise/tasks/pg/` alongside `compose.yaml` and keep the
 scripts executable. Keep the service and volume keys `postgres` and `pgadmin`.
