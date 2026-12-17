@@ -17,6 +17,9 @@ Keep pgAdmin local because it provides administrator access to PostgreSQL withou
 4. When you're done, stop the application and run `docker compose down` to remove the
    containers while keeping both data volumes.
 
+The [optional mise tasks](#using-mise) provide shortcuts for viewing logs, opening
+pgAdmin, and running `psql` inside the PostgreSQL container.
+
 Check out my blog [adibsaikali.com](https://adibsaikali.com) for a nice directory of other samples
 and technical posts. Full details of how the sample works below.
 
@@ -236,8 +239,8 @@ Initialization scripts run only when the data directory is empty. Restarting the
 container with an existing volume skips them.
 
 > [!WARNING]
-> `./pg clean` runs `docker compose down -v` and **deletes both the PostgreSQL data
-> and pgAdmin settings**. Use it only if you can discard both volumes.
+> `docker compose down -v` removes all project volumes, including **PostgreSQL data
+> and pgAdmin settings**. Use `docker compose down` to keep your data.
 
 #### Port Mapping
 
@@ -439,68 +442,6 @@ scripts executable. Keep the service and volume keys `postgres` and `pgadmin`.
 Cleanup uses `docker compose volumes` to find the current project's volumes and
 checks their Compose labels. Other services, their volumes, and the network stay in place.
 
-## Using the pg Script
-
-The [`pg`](pg) Bash script manages PostgreSQL and pgAdmin through Docker Compose.
-
-### Commands
-
-| Command | Effect |
-| --- | --- |
-| `./pg start` | Starts PostgreSQL and pgAdmin in detached mode. |
-| `./pg status` | Shows container status and connection details, including the JDBC URL and a `psql` command. |
-| `./pg stop` | Removes the project's containers and network, preserving both volumes. |
-| `./pg clean` | Removes the containers and network and **deletes PostgreSQL data and pgAdmin settings**. |
-| `./pg fix` | Stops Docker containers or entire Compose projects using the configured ports. |
-
-### Examples
-
-Start the containers:
-```bash
-./pg start
-```
-
-Check the status and get connection information:
-```bash
-./pg status
-```
-
-Stop the containers:
-```bash
-./pg stop
-```
-
-If a port is busy, you can [choose different ports](#environment-variables) or
-inspect the containers using the default ports before running `./pg fix`.
-
-```bash
-docker ps --filter publish=15432
-docker ps --filter publish=15433
-```
-
-`./pg fix` runs `docker compose down` for a matching container when it finds the
-project's Compose file. **This can stop every service in another project without
-confirmation.** Otherwise it runs `docker stop` on the matching container.
-It cannot stop a process running directly on the host.
-
-### Environment Variables
-
-You can customize the ports used by setting environment variables before running the script:
-- `PG_PORT`: PostgreSQL port (default: 15432)
-- `PGADMIN_PORT`: pgAdmin port (default: 15433)
-
-Example:
-```bash
-PG_PORT=25434 PGADMIN_PORT=25435 ./pg start
-```
-```bash
-PG_PORT=25434 PGADMIN_PORT=25435 ./pg status
-```
-
-```bash
-PG_PORT=25434 PGADMIN_PORT=25435 ./pg stop
-```
-
 ## Spring Boot Application
 
 The sample Spring Boot application demonstrates how to use the Docker Compose setup with
@@ -556,9 +497,8 @@ to `application.yml`.
 The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
 uses these environment variables to initialize an empty data directory. Changing them
 later leaves existing roles, passwords, and databases unchanged. Update the database
-itself to match any new settings. Keep the username in `pgadmin_servers`, the
-credentials in the pgAdmin entrypoint, and the `DB_*` values in the standalone
-`pg` script in sync as well.
+itself to match any new settings. Keep the username in `pgadmin_servers` and the
+credentials in the pgAdmin entrypoint in sync as well.
 
 The pgadmin service has a different label to opt out of this auto-configuration:
 
@@ -583,11 +523,12 @@ spring:
         timeout: 1m
 ```
 
-If you start the services first with `docker compose up -d` or `./pg start`,
+If you start the services first with `docker compose up -d` or `mise run pg:start`,
 [Spring Boot](https://docs.spring.io/spring-boot/reference/features/dev-services.html)
-reuses them and leaves them running when the application exits. Stop them with
-`docker compose down` or `./pg stop`. To let Spring Boot manage the full lifecycle,
-run `./mvnw spring-boot:run` with the services stopped.
+reuses them and leaves them running when the application exits. Use `mise run pg:stop`
+to stop the two containers or `docker compose down` to remove the project's containers
+and network. Both preserve the data volumes. To let Spring Boot manage the full
+lifecycle, run `./mvnw spring-boot:run` with the services stopped.
 
 ### Flyway
 
