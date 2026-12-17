@@ -398,6 +398,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | --- | --- |
 | `mise run pg:start` | Starts both services in the background without starting dependencies. |
 | `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
+| `mise run pg:logs` | Follows PostgreSQL and pgAdmin logs. Press Ctrl+C to stop following and leave both services running. |
 | `mise run pg:psql` | Opens the container's `psql` client using the configured database and user. |
 | `mise run pg:admin` | Opens the running pgAdmin service in your default browser. |
 | `mise run pg:stop` | Stops both services and keeps their containers and data. |

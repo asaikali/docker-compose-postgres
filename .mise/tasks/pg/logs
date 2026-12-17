@@ -1,0 +1,3 @@
+#!/bin/sh
+#MISE description="Follow PostgreSQL and pgAdmin logs"
+exec docker compose logs --follow postgres pgadmin
