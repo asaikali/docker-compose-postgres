@@ -398,6 +398,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | --- | --- |
 | `mise run pg:start` | Starts both services in the background without starting dependencies, then shows connection details. |
 | `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
+| `mise run pg:fix` | Finds Docker port conflicts and asks before stopping each conflicting container. |
 | `mise run pg:logs` | Follows PostgreSQL and pgAdmin logs. Press Ctrl+C to stop following and leave both services running. |
 | `mise run pg:psql` | Opens the container's `psql` client using the configured database and user. |
 | `mise run pg:admin` | Opens the running pgAdmin service in your default browser. |
@@ -414,9 +415,15 @@ PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
 mise run pg:admin
 ```
 
-If a port is busy, `pg:start` identifies the Docker container using it or checks
-for a local listener with `lsof` when available. It leaves other services running.
-Choose a free port and retry with `PG_PORT` or `PGADMIN_PORT`.
+If a port is busy, `pg:start` leaves other services running. Choose a free port
+or run `mise run pg:fix` with the same port overrides you used for startup.
+Mise supplies `jq` for this task to read the resolved Compose configuration.
+
+`pg:fix` shows each conflicting container and its ports. Type `y` or `yes` to
+stop only that container. Press Enter to skip it. Without an interactive terminal,
+the task only reports conflicts. It skips this project's `postgres` and `pgadmin`
+containers and leaves host processes alone. After resolving conflicts, run
+`mise run pg:start` again.
 
 Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 `POSTGRES_DB` from the running PostgreSQL container. Set these values under

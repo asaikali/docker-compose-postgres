@@ -1,0 +1,65 @@
+#!/bin/sh
+#MISE description="Find port conflicts and ask before stopping each container"
+#MISE raw=true
+#MISE tools={jq="1"}
+set -eu
+
+# Read the requested ports even if Compose hasn't created the containers yet.
+ports=$(docker compose config --format json | jq -er '
+    .services | [
+        (.postgres.ports[] | select(.target == 5432)),
+        (.pgadmin.ports[]  | select(.target == 80))
+    ] | map(select(.protocol == "tcp" and .published != null))
+')
+ours=$(docker compose ps --all --quiet --no-trunc postgres pgadmin)
+
+# Only inspect published ports. Match TCP bindings on the same address or all interfaces.
+conflicts() {
+    docker container inspect --format '{{json .NetworkSettings.Ports}}' "$1" |
+        jq -er --argjson wanted "$ports" '
+            [(. // {}) | to_entries[] | select(.key | endswith("/tcp")) | .value[]? |
+                . as $bound | $wanted[] |
+                select(.published == $bound.HostPort) |
+                select(.host_ip == $bound.HostIp or (.host_ip // "0.0.0.0") == "0.0.0.0"
+                    or $bound.HostIp == "0.0.0.0") |
+                .published
+            ] | unique | join(", ")
+        '
+}
+
+found=false
+containers=$(docker ps --quiet --no-trunc)
+for id in $containers; do
+    if printf '%s\n' "$ours" | grep -Fxq "$id"; then
+        continue
+    fi
+    busy=$(conflicts "$id")
+    [ -n "$busy" ] || continue
+    found=true
+    name=$(docker container inspect --format '{{.Name}}' "$id")
+    name=${name#/}
+    printf 'Port conflict with %s on TCP %s.\n' "$name" "$busy"
+    if [ ! -t 0 ]; then
+        echo "Skipping $name. Confirmation requires an interactive terminal."
+        continue
+    fi
+
+    printf 'Stop %s? [y/N] ' "$name"
+    IFS= read -r answer || exit 1
+    case "$answer" in
+        [yY]|[yY][eE][sS])
+            # A name can be reused while the prompt is open. Stop only the confirmed ID.
+            if [ "$(conflicts "$id")" = "$busy" ]; then
+                docker stop "$id" >/dev/null
+                echo "Stopped $name."
+            else
+                echo "Skipped $name because its port bindings changed."
+            fi
+            ;;
+        *) echo "Left $name running." ;;
+    esac
+done
+
+if [ "$found" = false ]; then
+    echo "No conflicting Docker containers found."
+fi
