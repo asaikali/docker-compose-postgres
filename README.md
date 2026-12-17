@@ -391,31 +391,35 @@ Use the [mise tasks](.mise/tasks/pg) to manage just `postgres` and `pgadmin`
 when your Compose project includes other services.
 
 The tasks require a POSIX shell (`sh`) and Docker Compose. On Windows, run them
-inside WSL with Docker Desktop integration enabled. `pg:open` uses `wslview` or
+inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 `explorer.exe` to open the Windows browser, falling back to `xdg-open`.
 
 | Command | Effect |
 | --- | --- |
 | `mise run pg:start` | Starts both services in the background without starting dependencies. |
 | `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
-| `mise run pg:psql` | Opens the container's `psql` client on `demo1` as `postgres`. |
-| `mise run pg:open` | Opens the running pgAdmin service in your default browser. |
+| `mise run pg:psql` | Opens the container's `psql` client using the configured database and user. |
+| `mise run pg:admin` | Opens the running pgAdmin service in your default browser. |
 | `mise run pg:stop` | Stops both services and keeps their containers and data. |
 | `mise run pg:clean` | Removes both containers and **deletes the PostgreSQL data and pgAdmin settings**. |
 
 [`compose.yaml`](compose.yaml) defines both host ports. To override them, set
 `PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and
-`pg:open` tasks read the live mappings with `docker compose port`, so you only
+`pg:admin` tasks read the live mappings with `docker compose port`, so you only
 need to supply the overrides at startup.
 
 ```bash
 PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
 mise run pg:status
-mise run pg:open
+mise run pg:admin
 ```
 
+Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
+`POSTGRES_DB` from the running PostgreSQL container. Set these values under
+`services.postgres.environment` in `compose.yaml`. The `psql` command printed by
+`pg:status` includes the password, so avoid sharing its output.
+
 With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
-The task uses the container's `POSTGRES_USER` and `POSTGRES_DB` as defaults.
 Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
 Type `\q` to exit.
 
@@ -542,8 +546,8 @@ The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgr
 uses these environment variables to initialize an empty data directory. Changing them
 later leaves existing roles, passwords, and databases unchanged. Update the database
 itself to match any new settings. Keep the username in `pgadmin_servers`, the
-credentials in the pgAdmin entrypoint, and the `DB_*` values in `pg` and
-[`pg:status`](.mise/tasks/pg/status) in sync as well.
+credentials in the pgAdmin entrypoint, and the `DB_*` values in the standalone
+`pg` script in sync as well.
 
 The pgadmin service has a different label to opt out of this auto-configuration:
 

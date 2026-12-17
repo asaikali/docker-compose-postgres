@@ -2,25 +2,33 @@
 #MISE description="Show PostgreSQL and pgAdmin status and connection details"
 set -eu
 
-DB_USER=postgres
-DB_PASSWORD=password
-DB_NAME=demo1
+BLUE=$(printf '\033[0;34m')
+GREEN=$(printf '\033[0;32m')
+YELLOW=$(printf '\033[0;33m')
+BOLD=$(printf '\033[1m')
+RESET=$(printf '\033[0m')
 
-printf '\033[0;34m== Container Status\033[0m\n'
-docker compose ps postgres pgadmin
+printf '%s\n' "${BLUE}Container status${RESET}"
+docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' postgres pgadmin
 
-printf '\033[0;33m-- Connection Info\033[0m\n'
+printf '\n%s\n' "${YELLOW}Connection info${RESET}"
 if binding=$(docker compose port postgres 5432 2>/dev/null) && [ -n "$binding" ]; then
-    port=${binding##*:}
-    printf '\033[0;32m✓ \033[1m%-8s\033[0m: localhost:%s  user=%s  db=%s\n' PG "$port" "$DB_USER" "$DB_NAME"
-    printf '  %-8s: jdbc:postgresql://localhost:%s/%s\n' JDBC "$port" "$DB_NAME"
-    printf '  %-8s: PGPASSWORD=%s psql -h localhost -p %s -U %s -d %s\n' PSQL "$DB_PASSWORD" "$port" "$DB_USER" "$DB_NAME"
+    # Read the running container's settings and shell-quote the psql arguments with Bash's %q.
+    label="${GREEN}${BOLD}PostgreSQL${RESET}"
+    docker compose exec -T postgres bash -s -- "${binding##*:}" "$label" <<'BASH'
+port=$1
+label=$2
+printf '  %s  localhost:%s  user=%s  db=%s\n' "$label" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
+printf '  JDBC        jdbc:postgresql://localhost:%s/%s\n' "$port" "$POSTGRES_DB"
+printf '  psql        PGPASSWORD=%q psql -h localhost -p %s -U %q -d %q\n' \
+    "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
+BASH
 else
-    printf '\033[0;33m! PostgreSQL not running\033[0m\n'
+    printf '  %s\n' "${YELLOW}PostgreSQL  not running${RESET}"
 fi
 
 if binding=$(docker compose port pgadmin 80 2>/dev/null) && [ -n "$binding" ]; then
-    printf '\033[0;32m✓ \033[1m%-8s\033[0m: http://localhost:%s\n' pgAdmin "${binding##*:}"
+    printf '  %s     http://localhost:%s\n' "${GREEN}${BOLD}pgAdmin${RESET}" "${binding##*:}"
 else
-    printf '\033[0;33m! pgAdmin not running\033[0m\n'
+    printf '  %s\n' "${YELLOW}pgAdmin     not running${RESET}"
 fi

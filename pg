@@ -34,43 +34,23 @@ set -Eeuo pipefail
 IFS=$'\n\t'
 
 #------------------------------------------------------------------------------
-# Constants
-#------------------------------------------------------------------------------
-# ANSI color codes for formatted output
-# These are used to make the script output more readable and visually appealing
-readonly GREEN=$'\e[0;32m'   # Used for success messages and start command
-readonly RED=$'\e[0;31m'     # Used for error messages and clean command
-readonly YELLOW=$'\e[0;33m'  # Used for warnings, section headers, and stop/fix commands
-readonly BLUE=$'\e[0;34m'    # Used for info messages, main headers, and status command
-readonly BOLD=$'\e[1m'       # Used for emphasizing text like command names and labels
-readonly NC=$'\e[0m'         # No Color - used to reset formatting
-
-#------------------------------------------------------------------------------
 # Logging helpers
 #------------------------------------------------------------------------------
-# Function: log
-# Description: Prints a formatted message with color and a prefix based on the log level
-# Parameters:
-#   $1 - Log level: info, success, warn, error, header, or section
-#   $2+ - The message to display
-# Usage examples:
-#   log info "Starting containers"
-#   log error "Failed to start containers"
-#   log success "Containers started successfully"
-log() { # (level, msg)
-  local clr pre
-  # Set color and prefix based on log level
+readonly BLUE=$'\033[0;34m'
+readonly GREEN=$'\033[0;32m'
+readonly YELLOW=$'\033[0;33m'
+readonly RED=$'\033[0;31m'
+readonly BOLD=$'\033[1m'
+readonly RESET=$'\033[0m'
+
+log() {
   case $1 in
-    info)    clr=$BLUE  ; pre="> ";;    # Blue arrow for information
-    success) clr=$GREEN ; pre="✓ ";;    # Green checkmark for success
-    warn)    clr=$YELLOW; pre="! ";;    # Yellow exclamation for warnings
-    error)   clr=$RED   ; pre="✗ ";;    # Red X for errors
-    header)  clr=$BLUE  ; pre="== ";;   # Blue double equals for main headers
-    section) clr=$YELLOW; pre="-- ";;   # Yellow double dash for section headers
+    info|header) printf '%s\n' "${BLUE}$2${RESET}" ;;
+    success)     printf '%s\n' "${GREEN}$2${RESET}" ;;
+    warn)        printf '%s\n' "${YELLOW}Warning: $2${RESET}" ;;
+    error)       printf '%s\n' "${RED}Error: $2${RESET}" ;;
+    section)     printf '\n%s\n' "${YELLOW}$2${RESET}" ;;
   esac
-  shift  # Remove the level parameter, leaving only the message
-  # Print the message with color and prefix
-  printf "%b%s%b\n" "$clr" "$pre$*" "$NC"
 }
 
 # Function: require_cmd
@@ -110,6 +90,10 @@ find_compose_file() { # (dir)
 # Usage example:
 #   docker_compose up -d
 docker_compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
+
+show_container_status() {
+  docker_compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}'
+}
 
 # Function: detect_conflict
 # Description: Detects if a port is already in use by another container
@@ -163,9 +147,9 @@ show_port_conflicts() {
 
       # Show appropriate command to stop the conflicting container
       if [[ -n $file ]]; then
-        log info "→ Stop it with: docker compose -f $file down"
+        log info "  docker compose -f $file down"
       else
-        log info "→ Stop it with: docker stop $cnt"
+        log info "  docker stop $cnt"
       fi
     fi
   done
@@ -183,20 +167,23 @@ show_port_conflicts() {
 # Usage example:
 #   usage
 usage() {
-  # Display the main usage header with bold formatting
-  printf "${BOLD}Usage:${NC} pg <command>\n\n"
-  printf "Commands:\n"
-  # List all available commands with color coding matching their function
-  printf "  ${GREEN}start${NC}   Start PostgreSQL & pgAdmin containers\n"
-  printf "  ${BLUE}status${NC}  Show status & connection info\n"
-  printf "  ${YELLOW}stop${NC}    Stop containers\n"
-  printf "  ${RED}clean${NC}   Stop containers & remove volumes\n"
-  printf "  ${YELLOW}fix${NC}     Detect & fix port conflicts\n\n"
-  printf "Environment Variables:\n"
-  printf "  ${BLUE}PG_PORT${NC}       PostgreSQL port (default: 15432)\n"
-  printf "  ${BLUE}PGADMIN_PORT${NC}  pgAdmin port (default: 15433)\n\n"
-  printf "Example:\n"
-  printf "  PG_PORT=25432 PGADMIN_PORT=25433 ./pg start\n"
+  cat <<HELP
+${BOLD}Usage:${RESET} ./pg <command>
+
+Commands
+  ${GREEN}start${RESET}   Start PostgreSQL and pgAdmin containers
+  ${BLUE}status${RESET}  Show status and connection info
+  ${YELLOW}stop${RESET}    Stop containers
+  ${RED}clean${RESET}   Stop containers and delete their volumes
+  ${YELLOW}fix${RESET}     Detect and fix port conflicts
+
+Environment variables
+  ${BLUE}PG_PORT${RESET}       PostgreSQL port (default 15432)
+  ${BLUE}PGADMIN_PORT${RESET}  pgAdmin port (default 15433)
+
+Example
+  PG_PORT=25432 PGADMIN_PORT=25433 ./pg start
+HELP
 }
 
 #------------------------------------------------------------------------------
@@ -207,30 +194,25 @@ usage() {
 # Usage example:
 #   show_connections
 show_connections() {
-  # Display section header
-  log section "Connection Info"
-  local lbl pad="%-8s"
+  local running
+  running=$(docker_compose ps --services --filter status=running)
+  log section "Connection info"
 
   # Check if PostgreSQL container is running
-  if docker_compose ps --services --filter status=running | grep -q postgres; then
-    # Display PostgreSQL connection information with a green checkmark
-    printf "${GREEN}✓ ${BOLD}${pad}${NC}: %s:%s  user=%s  db=%s\n" "PG" "$DB_HOST" "$PG_PORT" "$DB_USER" "$DB_NAME"
-    # Display JDBC connection URL
-    printf "  ${pad}: jdbc:postgresql://%s:%s/%s\n" "JDBC" "$DB_HOST" "$PG_PORT" "$DB_NAME"
-    # Display psql command for command-line access
-    printf "  ${pad}: PGPASSWORD=%s psql -h %s -p %s -U %s -d %s\n" "PSQL" "$DB_PASSWORD" "$DB_HOST" "$PG_PORT" "$DB_USER" "$DB_NAME"
+  if grep -qx postgres <<< "$running"; then
+    printf '  %s  %s:%s  user=%s  db=%s\n' "${GREEN}${BOLD}PostgreSQL${RESET}" "$DB_HOST" "$PG_PORT" "$DB_USER" "$DB_NAME"
+    printf '  JDBC        jdbc:postgresql://%s:%s/%s\n' "$DB_HOST" "$PG_PORT" "$DB_NAME"
+    printf '  psql        PGPASSWORD=%q psql -h %s -p %s -U %q -d %q\n' \
+      "$DB_PASSWORD" "$DB_HOST" "$PG_PORT" "$DB_USER" "$DB_NAME"
   else
-    # Display warning if PostgreSQL is not running
-    log warn "PostgreSQL not running"
+    printf '  %s\n' "${YELLOW}PostgreSQL  not running${RESET}"
   fi
 
   # Check if pgAdmin container is running
-  if docker_compose ps --services --filter status=running | grep -q pgadmin; then
-    # Display pgAdmin URL with a green checkmark
-    printf "${GREEN}✓ ${BOLD}${pad}${NC}: %s\n" "pgAdmin" "$PGADMIN_URL"
+  if grep -qx pgadmin <<< "$running"; then
+    printf '  %s     %s\n' "${GREEN}${BOLD}pgAdmin${RESET}" "$PGADMIN_URL"
   else
-    # Display warning if pgAdmin is not running
-    log warn "pgAdmin not running"
+    printf '  %s\n' "${YELLOW}pgAdmin     not running${RESET}"
   fi
 }
 
@@ -242,7 +224,8 @@ require_cmd docker
 
 # Get the absolute path to the directory containing this script
 # This ensures the script works correctly regardless of where it's called from
-readonly SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly SCRIPT_DIR
 
 # Find the Docker Compose file in the script directory
 # Exit with error if no compose file is found
@@ -273,10 +256,10 @@ case $cmd in
     if docker_compose up -d; then
       # If successful, show success message and container status
       log success "Containers started"
-      docker_compose ps
+      show_container_status
     else
       # If failed (likely due to port conflict), show error and port conflict info
-      log error "Failed to start – port conflict detected"
+      log error "Failed to start containers. Check for port conflicts."
       show_port_conflicts
       exit 1  # Exit with error code
     fi
@@ -296,8 +279,8 @@ case $cmd in
 
   # Status command: Show container status and connection information
   status)
-    log header "Container Status"
-    docker_compose ps       # Show container status
+    log header "Container status"
+    show_container_status
     show_connections        # Show connection information
     ;;
 
