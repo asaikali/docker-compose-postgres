@@ -1,7 +1,8 @@
 #!/bin/sh
-# Read-only Docker Compose helpers for POSIX shell tasks. All lookups use the
-# current Compose project and service names from its configuration. The caller
-# handles messages, retries and any changes to containers.
+# Read-only Docker Compose helpers for POSIX shell tasks. Service lookups use
+# the current Compose project. Port conflict checks also inspect other Docker
+# containers and local processes. The caller controls retries, prompts and
+# any changes to containers.
 #
 # Example task for a service with a health check and a published TCP port
 #   #!/bin/sh
@@ -72,3 +73,142 @@ ready_port() {
 show_status() {
     docker compose ps --all --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' "$@"
 }
+
+# Port conflict detection
+#
+# check_port diagnoses a failed start without jq. For a full scan, add
+# `#MISE tools={jq="latest"}` to the task. The three scan helpers exchange
+# JSON to keep host addresses, ports and container IDs together.
+#
+#   ports=$(configured_ports cache:6379 dashboard:80)
+#   matches=$(conflicting_containers "$ports")
+#   local_listeners "$ports" "$matches"
+
+# configured_ports SERVICE:CONTAINER_PORT [SERVICE:CONTAINER_PORT ...]
+# Print a JSON array of published TCP mappings from the resolved Compose file.
+# This works before containers exist. Supply the same environment overrides as
+# at startup. Each entry includes published (host port) and optional host_ip.
+configured_ports() {
+    docker compose config --format json | jq -ce '
+        .services as $services | [
+            $ARGS.positional[] | split(":") as [$service, $target] |
+            $services[$service].ports[] |
+            select(.target == ($target | tonumber) and .protocol == "tcp" and .published != null)
+        ]
+    ' --args "$@"
+}
+
+# conflicting_containers PORTS_JSON [CONTAINER_ID]
+# Print a JSON object mapping each matching full container ID to its sorted,
+# unique host ports, e.g. {"abc...":["6379"]}. An empty object means no match.
+# Include the caller's own containers so their port forwarders can be excluded
+# from local process checks. The caller decides which IDs to skip or prompt for.
+# Pass one full ID to recheck its bindings after an interactive confirmation.
+conflicting_containers() (
+    wanted=$1
+    if [ "$#" -eq 1 ]; then
+        ids=$(docker ps --quiet --no-trunc) || exit 1
+    else
+        ids=$2
+    fi
+    if [ -z "$ids" ]; then
+        printf '{}\n'
+        exit 0
+    fi
+
+    # Batch the hex IDs in one inspect call where possible. Request only IDs
+    # and published bindings. A wildcard bind overlaps any host IP.
+    bindings=$(printf '%s\n' "$ids" | xargs docker container inspect --format \
+        '{"id":"{{.Id}}","ports":{{json .NetworkSettings.Ports}}}') || exit 1
+    printf '%s\n' "$bindings" | jq -cse --argjson wanted "$wanted" '
+        map({
+            key: .id,
+            value: ([
+                (.ports // {}) | to_entries[] | select(.key | endswith("/tcp")) | .value[]? |
+                . as $bound | $wanted[] |
+                select(.published == $bound.HostPort) |
+                select(.host_ip == $bound.HostIp or (.host_ip // "0.0.0.0") == "0.0.0.0"
+                    or $bound.HostIp == "0.0.0.0") |
+                .published
+            ] | unique)
+        }) | map(select(.value != [])) | from_entries
+    '
+)
+
+# local_listeners PORTS_JSON MATCHES_JSON
+# Print one diagnostic per visible TCP listener on the requested addresses.
+# Skip ports claimed by Docker to avoid reporting Docker's own port forwarders.
+# Return 0 even if no listeners match, 2 if lsof is needed but unavailable,
+# or 1 if the input cannot be processed. Never signal a local process.
+local_listeners() (
+    bindings=$(printf '%s\n' "$1" | jq -r --argjson matches "$2" '
+        [$matches[][]] as $busy |
+        .[] | select(.published as $port | $busy | index($port) == null) |
+        (.host_ip // "0.0.0.0") + ":" + .published
+    ') || exit 1
+    [ -n "$bindings" ] || exit 0
+    command -v lsof >/dev/null 2>&1 || exit 2
+
+    # Split at the last colon to keep IPv6 addresses intact. Read lsof fields
+    # instead of display columns because command names can contain spaces.
+    while IFS= read -r binding; do
+        ip=${binding%:*}
+        port=${binding##*:}
+        lsof -nP -iTCP:"$port" -sTCP:LISTEN -FpcuLn |
+            awk -v ip="$ip" -v port="$port" '
+                /^p/ { pid = substr($0, 2); user = "unknown" }
+                /^c/ { command = substr($0, 2) }
+                /^u/ { user = substr($0, 2) }
+                /^L/ { user = substr($0, 2) }
+                /^n/ {
+                    address = substr($0, 2)
+                    sub(/:[0-9]+$/, "", address)
+                    if (ip == "0.0.0.0" || address == "*" || address == ip || address == "[" ip "]")
+                        printf "Port conflict with local process %s (PID %s, user %s) on TCP %s.\n", command, pid, user, port
+                }
+            '
+    done <<EOF
+$bindings
+EOF
+)
+
+# check_port SERVICE CONTAINER_PORT PORT_VARIABLE TASK_NAMESPACE
+# Return 0 silently for an active port mapping. On failure, inspect the port
+# requested at container creation and report the Docker owner or lsof output.
+# Return 1 so the caller can check the remaining services before exiting.
+# The namespace supplies the :fix, :logs and :start task names in the hints.
+# Source terminal.sh first for error and info. Redirect stdout to stderr when
+# calling this helper to keep the diagnostics together.
+#   check_port cache 6379 REDIS_PORT redis >&2 || exit 1
+check_port() (
+    service=$1
+    target=$2
+    variable=$3
+    namespace=$4
+
+    published_port "$service" "$target" >/dev/null 2>&1 && exit 0
+
+    # The container retains the requested host port even when binding failed.
+    id=$(container_id --all "$service" 2>/dev/null) || exit 1
+    [ -n "$id" ] || exit 1
+    port=$(docker inspect --format \
+        "{{range index .HostConfig.PortBindings \"$target/tcp\"}}{{.HostPort}}{{end}}" "$id") || exit 1
+    if [ -z "$port" ]; then
+        error "$service has no published port for $target/tcp. Check the Compose port mapping."
+        exit 1
+    fi
+
+    owner=$(docker ps --format '{{.Names}} {{.Ports}}' |
+        awk -v port="$port" 'index($0, ":" port "->") {print $1}')
+    if [ -n "$owner" ]; then
+        error "$service cannot publish port $port. Docker container $owner is using it."
+        info "Run 'mise ${namespace}:fix' to review conflicts and choose which containers to stop."
+    elif command -v lsof >/dev/null && lsof -nP -iTCP:"$port" -sTCP:LISTEN; then
+        error "$service cannot publish port $port. A local process is listening on it."
+    else
+        error "$service has no active mapping for port $port. Check 'mise ${namespace}:logs'."
+        exit 1
+    fi
+    info "Set $variable to a free port and retry 'mise ${namespace}:start'."
+    exit 1
+)

@@ -593,6 +593,12 @@ service name from your Compose file and the port **inside** the container.
 `published_port` returns the current host port. Use `ready_port` when the
 service must also pass its health check.
 
+Use `check_port` to diagnose a failed port mapping during startup without `jq`.
+For a full conflict scan, add `#MISE tools={jq="latest"}` to the task and pass
+service and container port pairs to `configured_ports`, e.g. `configured_ports cache:6379`.
+See [`pg:fix`](.mise/tasks/pg/fix) for how to combine `conflicting_containers`
+and `local_listeners` while keeping prompts and container shutdown in the task.
+
 Keep the service and volume keys `postgres` and `pgadmin` and include both
 health checks so `pg:start` and `pg:status` can detect readiness.
 Cleanup uses `docker compose volumes` to find the current project's volumes and
