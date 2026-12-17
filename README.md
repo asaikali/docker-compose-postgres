@@ -399,9 +399,20 @@ inside WSL with Docker Desktop integration enabled. `pg:open` uses `wslview` or
 | `mise run pg:start` | Starts both services in the background without starting dependencies. |
 | `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
 | `mise run pg:psql` | Opens the container's `psql` client on `demo1` as `postgres`. |
-| `mise run pg:open` | Opens [pgAdmin](http://localhost:15433) in your default browser. Set `PGADMIN_PORT` if you use a custom port. |
+| `mise run pg:open` | Opens the running pgAdmin service in your default browser. |
 | `mise run pg:stop` | Stops both services and keeps their containers and data. |
 | `mise run pg:clean` | Removes both containers and **deletes the PostgreSQL data and pgAdmin settings**. |
+
+[`compose.yaml`](compose.yaml) defines both host ports. To override them, set
+`PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and
+`pg:open` tasks read the live mappings with `docker compose port`, so you only
+need to supply the overrides at startup.
+
+```bash
+PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
+mise run pg:status
+mise run pg:open
+```
 
 With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
 The task uses the container's `POSTGRES_USER` and `POSTGRES_DB` as defaults.

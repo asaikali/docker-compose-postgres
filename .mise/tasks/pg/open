@@ -2,7 +2,11 @@
 #MISE description="Open pgAdmin in the default browser"
 set -eu
 
-url="http://localhost:${PGADMIN_PORT:-15433}"
+if ! binding=$(docker compose port pgadmin 80) || [ -z "$binding" ]; then
+    echo "No published pgAdmin port found. Start the services with 'mise run pg:start'." >&2
+    exit 1
+fi
+url="http://localhost:${binding##*:}"
 case "$(uname -s)" in
     Darwin) exec open "$url" ;;
     MINGW*|MSYS*|CYGWIN*) exec explorer.exe "$url" ;;
