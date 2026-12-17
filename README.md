@@ -125,8 +125,8 @@ services:
   postgres:
     labels:
       org.springframework.boot.service-connection: postgres
-    # image: "postgres:18"
-    image: "pgvector/pgvector:pg18"
+    # image: "postgres:19"
+    image: "pgvector/pgvector:pg19"
     shm_size: 256mb
     environment:
       POSTGRES_USER: "postgres"
@@ -145,7 +145,7 @@ services:
 #### pgvector
 
 This repo uses the [pgvector](https://github.com/pgvector/pgvector) image
-(`pgvector/pgvector:pg18`) instead of the standard `postgres:18` image. The pgvector image
+(`pgvector/pgvector:pg19`) instead of the standard `postgres:19` image. The pgvector image
 is built on top of the official PostgreSQL image — it's fully compatible with the same
 environment variables, init scripts, and volume mounts — but includes the pgvector extension
 pre-installed. pgvector adds vector similarity search to PostgreSQL, which is useful for
@@ -166,8 +166,8 @@ To switch back to standard PostgreSQL without pgvector, swap the image lines in
 `compose.yaml`:
 
 ```yaml
-image: "postgres:18"
-# image: "pgvector/pgvector:pg18"
+image: "postgres:19"
+# image: "pgvector/pgvector:pg19"
 ```
 
 In order to make the environment reproducible and predictable we explicitly set
@@ -256,7 +256,7 @@ To set up the pgAdmin container we use the following service in the `docker-comp
 pgadmin:
   labels:
     org.springframework.boot.ignore: true
-  image: "dpage/pgadmin4:9.13"
+  image: "dpage/pgadmin4:latest"
   environment:
     PGADMIN_DEFAULT_EMAIL: "admin@example.com"
     PGADMIN_DEFAULT_PASSWORD: "admin"
@@ -279,8 +279,8 @@ pgadmin:
   restart: unless-stopped
 ```
 
-In order to have a repeatable build we use a specific version of the pgAdmin container
-`dpage/pgadmin4:9.13`. The `dpage` namespace belongs to Dave Page, the lead developer and
+We use `dpage/pgadmin4:latest` to track the latest pgAdmin release.
+The `dpage` namespace belongs to Dave Page, the lead developer and
 maintainer of the pgAdmin project — this is the official container image for pgAdmin.
 
 pgAdmin can run in one of two modes desktop mode or server mode. When running in
@@ -581,7 +581,7 @@ class TestDatabaseConfig {
     @Bean
     @ServiceConnection
     PostgreSQLContainer<?> postgres() {
-        return new PostgreSQLContainer<>("postgres:18");
+        return new PostgreSQLContainer<>("postgres:19");
     }
 }
 ```
