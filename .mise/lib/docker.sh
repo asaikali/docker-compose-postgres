@@ -61,7 +61,7 @@ published_port() (
 # For a single-container service, print its host port only when healthy.
 # Return 1 for a service that isn't healthy yet and 2 for a failed lookup
 # or a healthy service without a usable port.
-#   if port=$(ready_port dashboard 80); then open_browser "http://localhost:$port"; fi
+#   if port=$(ready_port dashboard 80); then open_browser "http://127.0.0.1:$port"; fi
 ready_port() (
     health=$(service_health "$1") || exit 2
     [ "$health" = healthy ] || exit 1

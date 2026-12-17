@@ -14,9 +14,9 @@ if port=$(ready_port postgres 5432); then
     details=$(docker compose exec -T postgres bash -s -- "$port" <<'BASH'
 port=$1
 database=postgres
-printf '  PostgreSQL  localhost:%s  user=%s  db=%s\n' "$port" "$POSTGRES_USER" "$database"
-printf '  JDBC        jdbc:postgresql://localhost:%s/%s\n' "$port" "$database"
-printf '  psql        PGPASSWORD=%q psql -h localhost -p %s -U %q -d %q\n' \
+printf '  PostgreSQL  127.0.0.1:%s  user=%s  db=%s\n' "$port" "$POSTGRES_USER" "$database"
+printf '  JDBC        jdbc:postgresql://127.0.0.1:%s/%s\n' "$port" "$database"
+printf '  psql        PGPASSWORD=%q psql -h 127.0.0.1 -p %s -U %q -d %q\n' \
     "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$database"
 BASH
     )
@@ -27,7 +27,7 @@ else
 fi
 
 if port=$(ready_port pgadmin 80); then
-    success "  pgAdmin     http://localhost:$port"
+    success "  pgAdmin     http://127.0.0.1:$port"
 else
     [ "$?" -eq 1 ] || die "Could not determine pgAdmin health or published port."
     info "  pgAdmin     not ready"

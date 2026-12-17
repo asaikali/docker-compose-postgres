@@ -73,7 +73,7 @@ confirm() (
     esac
 )
 
-# open_browser "http://localhost:15433"
+# open_browser "http://127.0.0.1:15433"
 # Ask the default browser to open a URL and return the launcher's exit status.
 # On WSL, prefer wslview, then explorer.exe. Use xdg-open if neither is
 # installed. The caller is responsible for checking service readiness.

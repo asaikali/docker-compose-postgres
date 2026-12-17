@@ -84,13 +84,13 @@
       <g id="Graphic_24">
         <rect x="326.47606" y="145.5177" width="80.95" height="22.28" fill="white"/>
         <text transform="translate(331.47606 150.5177)" fill="black">
-          <tspan font-family="Helvetica Neue" font-size="10" font-weight="400" fill="black" x="3623768e-19" y="10">localhost:15432</tspan>
+          <tspan font-family="Helvetica Neue" font-size="10" font-weight="400" fill="black" x="3623768e-19" y="10">127.0.0.1:15432</tspan>
         </text>
       </g>
       <g id="Graphic_25">
         <rect x="326.18636" y="264.11" width="84.29" height="22.28" fill="white"/>
         <text transform="translate(331.18636 269.11)" fill="black">
-          <tspan font-family="Helvetica Neue" font-size="10" font-weight="400" fill="black" x="43343107e-20" y="10">Localhost:15433</tspan>
+          <tspan font-family="Helvetica Neue" font-size="10" font-weight="400" fill="black" x="43343107e-20" y="10">127.0.0.1:15433</tspan>
         </text>
       </g>
       <g id="Graphic_26">

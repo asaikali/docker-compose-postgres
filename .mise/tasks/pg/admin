@@ -13,4 +13,4 @@ case "$health" in
 esac
 
 port=$(published_port pgadmin 80) || die "No published pgAdmin port found. Check 'mise pg:status'."
-open_browser "http://localhost:$port"
+open_browser "http://127.0.0.1:$port"

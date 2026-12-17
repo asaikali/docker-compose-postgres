@@ -21,9 +21,9 @@ set it before the first startup. If you already have a database volume, see
 
 1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL
    and pgAdmin and wait until both are ready.
-2. Open [pgAdmin](http://localhost:15433) and expand **Servers → Docker Compose → Databases**.
+2. Open [pgAdmin](http://127.0.0.1:15433) and expand **Servers → Docker Compose → Databases**.
    You should see `demo1` and `demo2` alongside the default `postgres` database.
-3. Optionally, run `./mvnw spring-boot:run` and open [the sample API](http://localhost:8080/).
+3. Optionally, run `./mvnw spring-boot:run` and open [the sample API](http://127.0.0.1:8080/).
 4. When you're done, stop the application and run `docker compose down` to remove the
    containers while keeping both data volumes.
 
@@ -459,7 +459,7 @@ The [API tasks](.mise/tasks/api) use the project's Maven Wrapper.
 
 | Command | Maven Wrapper goals | Effect |
 | --- | --- | --- |
-| `mise api:start` | `spring-boot:run` | Run the [demo API](http://localhost:8080/) in the foreground. Press Ctrl+C to stop. |
+| `mise api:start` | `spring-boot:run` | Run the [demo API](http://127.0.0.1:8080/) in the foreground. Press Ctrl+C to stop. |
 | `mise api:build` | `verify` | Run the tests and package the executable JAR in `target/`. |
 | `mise api:clean` | `clean` | Remove Maven build output from `target/`. |
 
@@ -651,7 +651,7 @@ set -eu
 
 show_status postgres pgadmin
 port=$(ready_port pgadmin 80) || die "pgAdmin is not ready."
-open_browser "http://localhost:$port"
+open_browser "http://127.0.0.1:$port"
 ```
 
 [`terminal.sh`](.mise/lib/terminal.sh) handles terminal titles, coloured messages,
@@ -716,11 +716,11 @@ followed by `./mvnw spring-boot:run` from the same shell. Try the endpoints in
 
 | Request | Response |
 | --- | --- |
-| [`GET /`](http://localhost:8080/) | A random quote. |
-| [`GET /quotes`](http://localhost:8080/quotes) | All quotes. |
+| [`GET /`](http://127.0.0.1:8080/) | A random quote. |
+| [`GET /quotes`](http://127.0.0.1:8080/quotes) | All quotes. |
 | `GET /quotes/{id}` | The quote with that ID, or HTTP 404 if it doesn't exist. |
 
-For example, [`GET /quotes/4`](http://localhost:8080/quotes/4) returns this seeded quote.
+For example, [`GET /quotes/4`](http://127.0.0.1:8080/quotes/4) returns this seeded quote.
 
 ```json
 {
