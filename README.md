@@ -15,6 +15,9 @@ downloads Maven for you.
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
 Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
 
+If you already have a database volume from an earlier version, see
+[existing volumes](#existing-volumes) before starting the API.
+
 1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL
    and pgAdmin and wait until both are ready.
 2. Open [pgAdmin](http://localhost:15433) and expand **Servers → Docker Compose → Databases**.
@@ -80,7 +83,9 @@ services:
     environment:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "password"
-      POSTGRES_DB: "demo1"
+      # POSTGRES_DB can create a single database on first startup.
+      # The SQL below creates both databases with their own owners instead.
+      # POSTGRES_DB: "demo1"
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
@@ -89,7 +94,7 @@ services:
       - source: postgres_init
         target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
     healthcheck:
-      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d postgres']
       interval: 5s
       timeout: 3s
       retries: 12
@@ -105,16 +110,8 @@ environment variables, init scripts, and volume mounts — but includes the pgve
 pre-installed. pgvector adds vector similarity search to PostgreSQL, which is useful for
 AI/ML applications that work with embeddings.
 
-The extension is enabled in the `demo2` database via the init script:
-
-```sql
-CREATE DATABASE demo2;
-\c demo2
-CREATE EXTENSION vector;
-```
-
-The `demo1` database does not have pgvector enabled, keeping it as a standard PostgreSQL
-database for the Spring Boot sample application.
+The [initialization script](#inline-config-files) connects to `demo2` before
+enabling the extension. The sample API uses `demo1`, which has no vector extension.
 
 Compose and [Testcontainers](#testcontainers) both read `POSTGRES_IMAGE` and
 default to `pgvector/pgvector:pg19`. Set it in [`mise.toml`](mise.toml) for the
@@ -123,7 +120,8 @@ For example, to select a specific pgvector release for PostgreSQL 19, use
 `POSTGRES_IMAGE = "pgvector/pgvector:1.0.0-pg19"`.
 
 To use standard PostgreSQL with a **new data volume**, set `POSTGRES_IMAGE` to
-`postgres:19` and keep only `CREATE DATABASE demo2;` in `configs.postgres_init.content`.
+`postgres:19` and remove the last two lines of `configs.postgres_init.content`
+(`\connect demo2` and `CREATE EXTENSION vector;`). Keep the users and databases.
 The standard image lacks pgvector, so `CREATE EXTENSION vector;` would fail during
 initialization. If an existing database uses vector data, keep the pgvector image
 until you've migrated that data.
@@ -145,9 +143,16 @@ for the distinction between `shared_memory_type` and `dynamic_shared_memory_type
 
 `POSTGRES_USER` and `POSTGRES_PASSWORD` set the administrative login when
 [PostgreSQL initializes an empty data directory](https://github.com/docker-library/docs/blob/master/postgres/README.md).
-Changing the environment later leaves existing roles, passwords and databases
-unchanged. If you change the login, update the database, the pgAdmin password
-file and server definition, and the sample application's datasource settings.
+pgAdmin and the administrative mise tasks use this account. If you change the
+administrator login, update the pgAdmin password file and server definition too.
+
+| Database | User | Local password | Purpose |
+| --- | --- | --- | --- |
+| `postgres` | `postgres` | `password` | Administration |
+| `demo1` | `demo1` | `demo1` | Spring Boot API and Flyway |
+| `demo2` | `demo2` | `demo2` | pgvector example |
+
+These example passwords are for local development only.
 
 #### Port Mapping
 
@@ -168,30 +173,13 @@ If you use mise, [override the host ports in `mise.local.toml`](#overriding-host
 
 #### Creating Databases
 
-The postgres Docker image provides two ways to create databases on first startup. This
-repo demonstrates both approaches.
+For a single database, you can set `POSTGRES_DB` and let the PostgreSQL image
+create it on first startup. If you omit it, the image defaults to the name
+of `POSTGRES_USER`, which here is `postgres`.
 
-##### Using the `POSTGRES_DB` Environment Variable
-
-The simplest way to create a database is to set the `POSTGRES_DB` environment variable.
-The postgres container will automatically create a database with this name on first startup.
-In this repo we use it to create the `demo1` database which is the primary database used
-by the Spring Boot application.
-
-```yaml
-environment:
-  POSTGRES_DB: "demo1"
-```
-
-##### Using Initialization Scripts
-
-For additional databases beyond the one created by `POSTGRES_DB`, the postgres container
-will execute any `*.sql`, `*.sql.gz`, or `*.sh` scripts found in
-`/docker-entrypoint-initdb.d/` during first startup.
-
-In this repo we use the `postgres_init` inline config to create a second database called
-`demo2`. The config is mounted into the container at the path where postgres looks for
-init scripts:
+This project leaves `POSTGRES_DB` unset and creates both application databases
+in [one SQL script](#inline-config-files). Compose mounts it in the image's
+initialization directory.
 
 ```yaml
 configs:
@@ -199,12 +187,28 @@ configs:
     target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
 ```
 
-Initialization scripts run only when the data directory is empty. Restarting the
-container with an existing volume skips them.
+The script creates two login roles without superuser privileges. Each
+`CREATE DATABASE ... OWNER ...` assigns the database to its matching role.
+To add another service, repeat the `CREATE USER` and `CREATE DATABASE` pair.
+Use `\connect` to select the database before installing any extensions.
+
+##### Existing volumes
+
+The image runs initialization scripts only when the data directory is empty.
+Restarting or recreating a container with an existing volume skips these scripts.
+A volume created with the previous setup may lack the `demo1` login the API
+now uses, even if the PostgreSQL health check passes.
+
+To keep existing data, back it up and migrate the roles and ownership in place.
+Create the missing logins and transfer ownership of each database to its matching
+role. Existing tables retain their owners, so also transfer the `quotes` and
+`flyway_schema_history` tables in `demo1` if they were created by `postgres`.
 
 > [!WARNING]
-> `docker compose down -v` removes all project volumes, including **PostgreSQL data
-> and pgAdmin settings**. Use `docker compose down` to keep your data.
+> For disposable data, `mise pg:clean` followed by `mise pg:start` initializes
+> a fresh environment. Cleanup **deletes PostgreSQL data and pgAdmin settings**.
+> `docker compose down -v` also removes the volumes. Use `docker compose down`
+> to keep them.
 
 #### How the PostgreSQL Health Check Works
 
@@ -213,18 +217,17 @@ inside the PostgreSQL container every five seconds. This utility comes with
 PostgreSQL and checks whether the server is accepting connections.
 
 ```yaml
-test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d postgres']
 ```
 
 [`CMD-SHELL`](https://docs.docker.com/reference/compose-file/workload-spec#healthcheck)
 tells Docker to run the command through the container's shell (`/bin/sh`).
 The [double dollar sign](https://docs.docker.com/reference/compose-file/interpolation/)
-leaves each variable for that shell to expand. For example, Compose passes
-`$${POSTGRES_DB}` to the shell as `${POSTGRES_DB}`, and the shell reads `demo1`
-from the container's environment. With this project's defaults, the command becomes
+leaves `$${POSTGRES_USER}` for the container's shell to expand. The check
+targets the administrative `postgres` database. With the default user it runs
 
 ```sh
-pg_isready -h 127.0.0.1 -U postgres -d demo1
+pg_isready -h 127.0.0.1 -U postgres -d postgres
 ```
 
 `-U` specifies the user and `-d` specifies the database. The check passes when
@@ -239,9 +242,9 @@ arguments are fixed.
 
 When the data directory is empty, the [PostgreSQL image's startup script](https://github.com/docker-library/postgres/blob/master/docker-entrypoint.sh)
 starts a temporary server that accepts connections only through a Unix domain
-socket. In this project, it uses that server to create `demo1` and run the SQL
-that creates `demo2` and enables the `vector` extension. It then stops the
-temporary server and starts PostgreSQL with TCP connections enabled.
+socket. The initialization script creates the roles and databases on that
+server and enables `vector` in `demo2`. The image then stops the temporary
+server and starts PostgreSQL with TCP connections enabled.
 
 Without `-h`, `pg_isready` would use the local socket in this container and
 could report success while the SQL was still running. The health check uses
@@ -411,8 +414,15 @@ a read-only file inside the container at the path specified by `target`.
 configs:
   postgres_init:
     content: |
-      CREATE DATABASE demo2;
-      \c demo2
+      -- Standard PostgreSQL database for the sample API
+      CREATE USER demo1 WITH PASSWORD 'demo1';
+      CREATE DATABASE demo1 OWNER demo1;
+
+      -- PostgreSQL database with vector support
+      CREATE USER demo2 WITH PASSWORD 'demo2';
+      CREATE DATABASE demo2 OWNER demo2;
+
+      \connect demo2
       CREATE EXTENSION vector;
   pgadmin_servers:
     content: |
@@ -432,7 +442,8 @@ configs:
       }
 ```
 
-The `postgres_init` config contains the SQL script that creates the `demo2` database.
+The `postgres_init` script runs as the administrator. `\connect demo2` switches
+databases and keeps the same user, so the administrator installs `vector`.
 The `pgadmin_servers` config contains the pgAdmin server connection definition. Both are
 mounted into their respective containers using the `configs` section on each service.
 
@@ -510,16 +521,18 @@ healthy. A successful `pg:start` prints the same details.
 browser. If pgAdmin is still starting, the task exits immediately and asks
 you to retry in a few seconds.
 
-Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
-`POSTGRES_DB` from the running PostgreSQL container. Set these values under
-`services.postgres.environment` in `compose.yaml`. The `psql` command printed by
-`pg:start` and `pg:status` includes the password, so avoid sharing their output.
+The `pg:status` connection details and `pg:psql` default to the administrative
+`postgres` database. Both tasks read `POSTGRES_USER` and `POSTGRES_PASSWORD`
+from the running container. The `psql` command printed by `pg:start` and
+`pg:status` includes the administrator password, so avoid sharing their output.
 
 With PostgreSQL running, use `mise pg:psql` to open a SQL shell without
-installing `psql` locally. Type `\q` to exit. Pass arguments to `psql` after `--`.
+installing `psql` locally. Type `\q` to exit. Pass arguments after `--` to
+select an application user and database or inspect the installed extensions.
 
 ```bash
-mise pg:psql -- -d demo2 -c 'SELECT current_database();'
+mise pg:psql -- -U demo1 -d demo1 -c 'SELECT current_user, current_database();'
+mise pg:psql -- -U demo2 -d demo2 -c '\dx'
 ```
 
 Run `mise pg:psql --help` for task help or `mise pg:psql -- --help` for
@@ -695,15 +708,15 @@ For example, [`GET /quotes/4`](http://localhost:8080/quotes/4) returns this seed
 
 ### Connecting to PostgreSQL
 
-The API connects to `demo1` using the datasource in
+The API and Flyway connect as `demo1`, the owner of the `demo1` database, using
 [`application.yml`](src/main/resources/application.yml).
 
 ```yaml
 spring:
   datasource:
     url: "jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:15432}/demo1"
-    username: postgres
-    password: password
+    username: demo1
+    password: demo1
 ```
 
 Compose and the API read `POSTGRES_HOST_PORT` from the environment. Both use
@@ -761,7 +774,7 @@ test application context closes. Tests that reuse a cached context share its dat
 `@ServiceConnection` supplies the container's JDBC URL and credentials. These
 take precedence over the development datasource. Testcontainers assigns a
 free host port, so tests can run alongside the API. Flyway runs against the
-test database. The Compose volumes and `demo2` initialization script are
+test database. The Compose volumes and database initialization script are
 specific to local development.
 
 Run `mise api:build` to test with the image configured in mise. The
@@ -785,23 +798,22 @@ when the API starts, add this dependency to your application's `pom.xml`.
 </dependency>
 ```
 
-Add the following labels to the existing services in `compose.yaml`. The first
-identifies the pgvector image as PostgreSQL so Spring Boot can discover its
-mapped port, credentials and database name. The second excludes pgAdmin from
-Spring Boot's readiness checks and service connections.
+For this pgvector setup, keep the explicit `demo1` datasource in `application.yml`.
+Adding `org.springframework.boot.service-connection: postgres` would make Spring
+Boot use the container's administrative credentials and default database in
+preference to the application's settings.
+
+To exclude pgAdmin from Spring Boot's readiness checks, add this label to the
+existing pgAdmin service in `compose.yaml`.
 
 ```yaml
 services:
-  postgres:
-    labels:
-      org.springframework.boot.service-connection: postgres
   pgadmin:
     labels:
       org.springframework.boot.ignore: true
 ```
 
 Start with the services stopped and run `./mvnw spring-boot:run` directly.
-Spring Boot starts the services and uses their connection details in preference
-to the datasource properties. By default, it stops services it started when
+Spring Boot starts the services. By default, it stops services it started when
 the application exits. If you ran `mise pg:start` first, Spring Boot reuses
 the running services and leaves them running.

@@ -13,10 +13,11 @@ if port=$(ready_port postgres 5432); then
     # Read the running container's settings and shell-quote the psql arguments with Bash's %q.
     details=$(docker compose exec -T postgres bash -s -- "$port" <<'BASH'
 port=$1
-printf '  PostgreSQL  localhost:%s  user=%s  db=%s\n' "$port" "$POSTGRES_USER" "$POSTGRES_DB"
-printf '  JDBC        jdbc:postgresql://localhost:%s/%s\n' "$port" "$POSTGRES_DB"
+database=postgres
+printf '  PostgreSQL  localhost:%s  user=%s  db=%s\n' "$port" "$POSTGRES_USER" "$database"
+printf '  JDBC        jdbc:postgresql://localhost:%s/%s\n' "$port" "$database"
 printf '  psql        PGPASSWORD=%q psql -h localhost -p %s -U %q -d %q\n' \
-    "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
+    "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$database"
 BASH
     )
     success "$details"

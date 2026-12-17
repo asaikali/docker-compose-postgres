@@ -1,6 +1,6 @@
 services:
   postgres:
-    # The demo2 initialization script requires an image with pgvector installed.
+    # The initialization script enables pgvector in demo2.
     image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
     # Docker defaults to 64mb /dev/shm which can cause "No space left on device" errors.
     # PostgreSQL uses shared memory for shared_buffers (default 128mb), locks, and parallel queries.
@@ -10,7 +10,9 @@ services:
     environment:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "password"
-      POSTGRES_DB: "demo1"
+      # POSTGRES_DB can create a single database on first startup.
+      # The SQL below creates both databases with their own owners instead.
+      # POSTGRES_DB: "demo1"
     ports:
       - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
@@ -22,7 +24,7 @@ services:
       # On first startup, PostgreSQL runs initialization scripts on a temporary
       # server that accepts only Unix socket connections. Checking TCP keeps
       # Docker from reporting PostgreSQL as healthy before initialization finishes.
-      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d postgres']
       interval: 5s
       timeout: 3s
       retries: 12
@@ -66,8 +68,15 @@ volumes:
 configs:
   postgres_init:
     content: |
-      CREATE DATABASE demo2;
-      \c demo2
+      -- Standard PostgreSQL database for the sample API
+      CREATE USER demo1 WITH PASSWORD 'demo1';
+      CREATE DATABASE demo1 OWNER demo1;
+
+      -- PostgreSQL database with vector support
+      CREATE USER demo2 WITH PASSWORD 'demo2';
+      CREATE DATABASE demo2 OWNER demo2;
+
+      \connect demo2
       CREATE EXTENSION vector;
   pgadmin_servers:
     content: |

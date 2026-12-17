@@ -17,6 +17,6 @@ if [ -t 0 ] && [ -t 1 ]; then
 fi
 
 exec docker exec "$flags" "$container" sh -c '
-    export PGUSER="$POSTGRES_USER" PGPASSWORD="$POSTGRES_PASSWORD" PGDATABASE="$POSTGRES_DB"
+    export PGUSER="$POSTGRES_USER" PGPASSWORD="$POSTGRES_PASSWORD" PGDATABASE=postgres
     exec psql "$@"
 ' sh "$@"
