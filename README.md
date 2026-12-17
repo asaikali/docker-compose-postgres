@@ -68,91 +68,29 @@ Docker desktop installed on MacOS or Windows.
 On a Linux workstation there is no need for a virtual machine since the docker daemon can run
 natively. The port numbers on the diagram are the same for Docker on Linux.
 
-### Volumes, Configs, and Network
-
-We will break down the [compose.yaml](compose.yaml) into parts and explain how
-each part works.
-
-```yaml
-volumes:
-    postgres:
-    pgadmin:
-```
-
-The `postgres` volume stores the databases and the `pgadmin` volume stores
-pgAdmin settings. Both survive container removal with `docker compose down`.
-
-Compose mounts `postgres` at `/var/lib/postgresql`. The
-[PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)
-sets `PGDATA` to `/var/lib/postgresql/<major>/docker`, where `<major>` is
-the PostgreSQL major version.
-
-#### Inline Config Files
-
-The `content` field in the top-level `configs` section lets you define small
-configuration files directly in `compose.yaml`. Compose mounts the content as
-a read-only file inside the container at the path specified by `target`.
-
-```yaml
-configs:
-  postgres_init:
-    content: |
-      CREATE DATABASE demo2;
-      \c demo2
-      CREATE EXTENSION vector;
-  pgadmin_servers:
-    content: |
-      {
-        "Servers": {
-          "1": {
-            "Name": "Docker Compose",
-            "Group": "Servers",
-            "Port": 5432,
-            "Username": "postgres",
-            "Host": "postgres",
-            "SSLMode": "prefer",
-            "MaintenanceDB": "postgres",
-            "PassFile": "/tmp/pgpassfile"
-          }
-        }
-      }
-```
-
-The `postgres_init` config contains the SQL script that creates the `demo2` database.
-The `pgadmin_servers` config contains the pgAdmin server connection definition. Both are
-mounted into their respective containers using the `configs` section on each service.
-
-#### Network
-
-Docker compose will automatically create a single network that all the containers will be connected
-to and register them in DNS using the docker compose service name. This means that the pgAdmin
-container can find the postgres server using its docker-compose service name which is `postgres`.
-Docker compose derives the network name from the directory name containing the
-`compose.yaml` file. In this example the network name is `docker-compose-postgres_default`.
-
 ### PostgreSQL Container
 
-The `compose.yaml` contains a service named `postgres` defined below.
+The `postgres` service in [`compose.yaml`](compose.yaml) runs PostgreSQL with pgvector.
 
-```yml
+```yaml
 services:
   postgres:
-    labels:
-      org.springframework.boot.service-connection: postgres
     # image: "postgres:19"
     image: "pgvector/pgvector:pg19"
+    labels:
+      org.springframework.boot.service-connection: postgres
     shm_size: 256mb
     environment:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "password"
       POSTGRES_DB: "demo1"
+    ports:
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
     configs:
       - source: postgres_init
         target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
-    volumes:
-      - postgres:/var/lib/postgresql
-    ports:
-      - "127.0.0.1:${PG_PORT:-15432}:5432"
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
       interval: 5s
@@ -194,9 +132,6 @@ The standard image lacks pgvector, so `CREATE EXTENSION vector;` would fail duri
 initialization. If an existing database uses vector data, keep the pgvector image
 until you've migrated that data.
 
-To configure the administrative user for the database we set the `POSTGRES_USER` and
-`POSTGRES_PASSWORD` environment variables.
-
 #### Shared Memory (`shm_size`)
 
 In this Linux container, PostgreSQL uses anonymous `mmap` for its main shared memory
@@ -209,6 +144,26 @@ database volume has free space.
 without reserving that memory up front. See the
 [PostgreSQL memory settings](https://www.postgresql.org/docs/current/runtime-config-resource.html)
 for the distinction between `shared_memory_type` and `dynamic_shared_memory_type`.
+
+#### Database Credentials
+
+`POSTGRES_USER` and `POSTGRES_PASSWORD` set the administrative login when
+PostgreSQL initializes an empty data directory.
+
+#### Port Mapping
+
+Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
+workstation can connect through the published port. Using `15432` avoids conflicts
+with a local PostgreSQL installation on `5432`. Set `PG_PORT` to change the host port.
+
+```yaml
+ports:
+  - "127.0.0.1:${PG_PORT:-15432}:5432"
+```
+
+Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
+Set `PGADMIN_PORT` to change the host port while keeping the loopback binding.
+pgAdmin connects directly to `postgres:5432` over the Compose network.
 
 #### Creating Databases
 
@@ -292,111 +247,50 @@ could report success while the SQL was still running. The health check uses
 `-h 127.0.0.1` to test TCP inside the container, so `pg:start` waits for the
 server that applications will connect to.
 
-#### Port Mapping
-
-Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
-workstation can connect through the published port. Using `15432` avoids conflicts
-with a local PostgreSQL installation on `5432`. Set `PG_PORT` to change the host port.
-
-```yaml
-ports:
-  - "127.0.0.1:${PG_PORT:-15432}:5432"
-```
-
-Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
-Set `PGADMIN_PORT` to change the host port while keeping the loopback binding.
-pgAdmin connects directly to `postgres:5432` over the Compose network.
-
 ### pgAdmin Container
 
-To set up the pgAdmin container we use the following service in the `docker-compose` file
+The `pgadmin` service connects to PostgreSQL over the [Compose network](#network).
 
 ```yaml
-pgadmin:
-  labels:
-    org.springframework.boot.ignore: true
-  image: "dpage/pgadmin4:latest"
-  environment:
-    PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-    PGADMIN_DEFAULT_PASSWORD: "admin"
-    PGADMIN_CONFIG_SERVER_MODE: "False"
-    PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
-    PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
-    PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
-    GUNICORN_ACCESS_LOGFILE: "/var/lib/pgadmin/access.log"
-  configs:
-    - source: pgadmin_servers
-      target: /pgadmin4/servers.json
-  volumes:
-    - pgadmin:/var/lib/pgadmin
-  ports:
-    - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
-  healthcheck:
-    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
-    interval: 5s
-    timeout: 3s
-    retries: 12
-  entrypoint:
-    - "/bin/sh"
-    - "-c"
-    - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
-  restart: unless-stopped
+services:
+  pgadmin:
+    image: "dpage/pgadmin4:latest"
+    labels:
+      org.springframework.boot.ignore: true
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: "admin@example.com"
+      PGADMIN_DEFAULT_PASSWORD: "admin"
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
+      PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
+      GUNICORN_ACCESS_LOGFILE: "/var/lib/pgadmin/access.log"
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+    volumes:
+      - pgadmin:/var/lib/pgadmin
+    configs:
+      - source: pgadmin_servers
+        target: /pgadmin4/servers.json
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
 ```
 
 We use `dpage/pgadmin4:latest` to track the latest pgAdmin release.
 The `dpage` namespace belongs to Dave Page, the lead developer and
 maintainer of the pgAdmin project — this is the official container image for pgAdmin.
 
-We set `PGADMIN_CONFIG_SERVER_MODE: "False"` to run pgAdmin in desktop mode,
-which skips the web login. Server mode requires users to sign in. Desktop mode
-doesn't restrict network access. Docker's [port mappings](#port-mapping) determine
-which host interfaces accept connections.
+#### Entrypoint and Password File
 
-Even though pgAdmin is running in desktop mode we still need to set up an admin
-username and password using the environment variables below.
-
-```yaml
-environment:
-  PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-  PGADMIN_DEFAULT_PASSWORD: "admin"
-```
-
-The pgAdmin [master password](https://www.pgadmin.org/docs/pgadmin4/latest/master_password.html)
-protects saved server passwords when an operating system password store is unavailable.
-We disable that prompt with `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"`.
-PostgreSQL still requires a password for the network connection. We supply it
-through a password file.
-
-Normal behaviour of pgAdmin is for a user to use the GUI to define a connection to a database as
-shown below.
-
-<img src="diagrams/pgAdminConnect.png" width="400" height="500" title="PgAdmin">
-
-To avoid having to enter the connection settings we define the connection details using an
-inline config in `compose.yaml` that pgAdmin will import into its configuration.
-Setting `PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"` ensures the server definitions are
-reloaded on every container restart, not just the first launch.
-
-The server connection JSON is defined in the `pgadmin_servers` inline config (shown in the
-configs section above). The pgAdmin container looks for this file at `/pgadmin4/servers.json`,
-so we mount the config there:
-
-```yaml
-configs:
-  - source: pgadmin_servers
-    target: /pgadmin4/servers.json
-```
-
-In order for pgAdmin to store its state across container restarts we map the location
-it stores state `/var/lib/pgadmin` to the docker volume `pgadmin` as shown in the yaml
-below.
-
-```yaml
-volumes:
- - pgadmin:/var/lib/pgadmin
-```
-
-The `PassFile` field in `servers.json` points to `/tmp/pgpassfile`. We override the
+The `PassFile` field in [`servers.json`](#inline-config-files) points to `/tmp/pgpassfile`. We override the
 container entrypoint to create that file before starting pgAdmin.
 
 ```yaml
@@ -442,6 +336,114 @@ to give only the owner read and write access.
 
 Finally, `/entrypoint.sh` imports the server definition and starts pgAdmin.
 When you open the server in pgAdmin, the PostgreSQL client reads the password file.
+
+#### Environment
+
+We set `PGADMIN_CONFIG_SERVER_MODE: "False"` to run pgAdmin in desktop mode,
+which skips the web login. Server mode requires users to sign in. Desktop mode
+doesn't restrict network access. Docker's [port mappings](#port-mapping) determine
+which host interfaces accept connections.
+
+Even though pgAdmin is running in desktop mode we still need to set up an admin
+username and password using the environment variables below.
+
+```yaml
+environment:
+  PGADMIN_DEFAULT_EMAIL: "admin@example.com"
+  PGADMIN_DEFAULT_PASSWORD: "admin"
+```
+
+The pgAdmin [master password](https://www.pgadmin.org/docs/pgadmin4/latest/master_password.html)
+protects saved server passwords when an operating system password store is unavailable.
+We disable that prompt with `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"`.
+PostgreSQL still requires a password for the network connection. We supply it
+through a password file.
+
+#### Server Configuration
+
+You can define a database connection through the pgAdmin interface.
+
+<img src="diagrams/pgAdminConnect.png" width="400" height="500" title="PgAdmin">
+
+To avoid having to enter the connection settings we define the connection details using an
+inline config in `compose.yaml` that pgAdmin will import into its configuration.
+Setting `PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"` ensures the server definitions are
+reloaded on every container restart, not just the first launch.
+
+The `pgadmin` volume preserves settings across container restarts.
+
+```yaml
+volumes:
+  - pgadmin:/var/lib/pgadmin
+```
+
+The [`pgadmin_servers` inline config](#inline-config-files) defines the server
+connection. Compose mounts it at `/pgadmin4/servers.json`, where pgAdmin reads it.
+
+```yaml
+configs:
+  - source: pgadmin_servers
+    target: /pgadmin4/servers.json
+```
+
+### Volumes, Configs, and Network
+
+```yaml
+volumes:
+  postgres:
+  pgadmin:
+```
+
+The `postgres` volume stores the databases and the `pgadmin` volume stores
+pgAdmin settings. Both survive container removal with `docker compose down`.
+
+Compose mounts `postgres` at `/var/lib/postgresql`. The
+[PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)
+sets `PGDATA` to `/var/lib/postgresql/<major>/docker`, where `<major>` is
+the PostgreSQL major version.
+
+#### Inline Config Files
+
+The `content` field in the top-level `configs` section lets you define small
+configuration files directly in `compose.yaml`. Compose mounts the content as
+a read-only file inside the container at the path specified by `target`.
+
+```yaml
+configs:
+  postgres_init:
+    content: |
+      CREATE DATABASE demo2;
+      \c demo2
+      CREATE EXTENSION vector;
+  pgadmin_servers:
+    content: |
+      {
+        "Servers": {
+          "1": {
+            "Name": "Docker Compose",
+            "Group": "Servers",
+            "Port": 5432,
+            "Username": "postgres",
+            "Host": "postgres",
+            "SSLMode": "prefer",
+            "MaintenanceDB": "postgres",
+            "PassFile": "/tmp/pgpassfile"
+          }
+        }
+      }
+```
+
+The `postgres_init` config contains the SQL script that creates the `demo2` database.
+The `pgadmin_servers` config contains the pgAdmin server connection definition. Both are
+mounted into their respective containers using the `configs` section on each service.
+
+#### Network
+
+Docker compose will automatically create a single network that all the containers will be connected
+to and register them in DNS using the docker compose service name. This means that the pgAdmin
+container can find the postgres server using its docker-compose service name which is `postgres`.
+Docker compose derives the network name from the directory name containing the
+`compose.yaml` file. In this example the network name is `docker-compose-postgres_default`.
 
 ## Using mise
 

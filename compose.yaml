@@ -1,3 +1,71 @@
+services:
+  postgres:
+    # Use pgvector image for vector similarity search support (AI/embeddings).
+    # To use standard postgres without pgvector, swap the image lines below.
+    # image: "postgres:19"
+    image: "pgvector/pgvector:pg19"
+    labels:
+      # see https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/#features.docker-compose.custom-images for details
+      org.springframework.boot.service-connection: postgres
+    # Docker defaults to 64mb /dev/shm which can cause "No space left on device" errors.
+    # PostgreSQL uses shared memory for shared_buffers (default 128mb), locks, and parallel queries.
+    # 256mb provides headroom beyond the default shared_buffers without pre-allocating RAM (tmpfs
+    # only consumes physical memory for data actually written).
+    shm_size: 256mb
+    environment:
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "password"
+      POSTGRES_DB: "demo1"
+    ports:
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql
+    configs:
+      - source: postgres_init
+        target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
+    healthcheck:
+      # On first startup, PostgreSQL runs initialization scripts on a temporary
+      # server that accepts only Unix socket connections. Checking TCP keeps
+      # Docker from reporting PostgreSQL as healthy before initialization finishes.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+  pgadmin:
+    image: "dpage/pgadmin4:latest"
+    labels:
+      org.springframework.boot.ignore: true
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: "admin@example.com"
+      PGADMIN_DEFAULT_PASSWORD: "admin"
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+      PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
+      # Python logging levels: 10=DEBUG, 20=INFO, 30=WARNING, 40=ERROR
+      # Default is DEBUG which floods the console with heartbeat messages
+      PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
+      # Redirect Gunicorn access logs (HTTP requests) to a file instead of the console
+      GUNICORN_ACCESS_LOGFILE: "/var/lib/pgadmin/access.log"
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+    volumes:
+      - pgadmin:/var/lib/pgadmin
+    configs:
+      - source: pgadmin_servers
+        target: /pgadmin4/servers.json
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
 volumes:
   postgres:
   pgadmin:
@@ -24,71 +92,3 @@ configs:
           }
         }
       }
-
-services:
-  postgres:
-    labels:
-      # see https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/#features.docker-compose.custom-images for details
-      org.springframework.boot.service-connection: postgres
-    # Use pgvector image for vector similarity search support (AI/embeddings).
-    # To use standard postgres without pgvector, swap the image lines below.
-    # image: "postgres:19"
-    image: "pgvector/pgvector:pg19"
-    # Docker defaults to 64mb /dev/shm which can cause "No space left on device" errors.
-    # PostgreSQL uses shared memory for shared_buffers (default 128mb), locks, and parallel queries.
-    # 256mb provides headroom beyond the default shared_buffers without pre-allocating RAM (tmpfs
-    # only consumes physical memory for data actually written).
-    shm_size: 256mb
-    environment:
-      POSTGRES_USER: "postgres"
-      POSTGRES_PASSWORD: "password"
-      POSTGRES_DB: "demo1"
-    configs:
-      - source: postgres_init
-        target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
-    volumes:
-      - postgres:/var/lib/postgresql
-    ports:
-      - "127.0.0.1:${PG_PORT:-15432}:5432"
-    healthcheck:
-      # On first startup, PostgreSQL runs initialization scripts on a temporary
-      # server that accepts only Unix socket connections. Checking TCP keeps
-      # Docker from reporting PostgreSQL as healthy before initialization finishes.
-      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    restart: unless-stopped
-
-  pgadmin:
-    labels:
-      org.springframework.boot.ignore: true
-    image: "dpage/pgadmin4:latest"
-    environment:
-      PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-      PGADMIN_DEFAULT_PASSWORD: "admin"
-      PGADMIN_CONFIG_SERVER_MODE: "False"
-      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
-      PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
-      # Python logging levels: 10=DEBUG, 20=INFO, 30=WARNING, 40=ERROR
-      # Default is DEBUG which floods the console with heartbeat messages
-      PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
-      # Redirect Gunicorn access logs (HTTP requests) to a file instead of the console
-      GUNICORN_ACCESS_LOGFILE: "/var/lib/pgadmin/access.log"
-    configs:
-      - source: pgadmin_servers
-        target: /pgadmin4/servers.json
-    volumes:
-      - pgadmin:/var/lib/pgadmin
-    ports:
-      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-    entrypoint:
-      - "/bin/sh"
-      - "-c"
-      - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
-    restart: unless-stopped
