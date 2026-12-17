@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Start both services and show connection details"
+#MISE description="Start both services and wait until ready"
 set -eu
 
 check_port() {
@@ -38,10 +38,15 @@ check_port() {
     return 1
 }
 
+timeout=60
+echo "Waiting up to $timeout seconds for PostgreSQL and pgAdmin to be ready..."
 result=0
-docker compose up -d --no-deps postgres pgadmin || result=1
+docker compose up -d --no-deps --wait --wait-timeout "$timeout" postgres pgadmin || result=1
 check_port postgres 5432 PG_PORT >&2 || result=1
 check_port pgadmin 80 PGADMIN_PORT >&2 || result=1
-[ "$result" -eq 0 ] || exit "$result"
+if [ "$result" -ne 0 ]; then
+    echo "Startup failed. Check 'mise run pg:status' and 'mise run pg:logs'." >&2
+    exit 1
+fi
 
 exec "$(dirname "$0")/status"

@@ -51,6 +51,14 @@ services:
       - postgres:/data/postgres
     ports:
       - "127.0.0.1:${PG_PORT:-15432}:5432"
+    healthcheck:
+      # On first startup, PostgreSQL runs initialization scripts on a temporary
+      # server that accepts only Unix socket connections. Checking TCP keeps
+      # Docker from reporting PostgreSQL as healthy before initialization finishes.
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 
   pgadmin:
@@ -75,6 +83,11 @@ services:
       - pgadmin:/var/lib/pgadmin
     ports:
       - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     entrypoint:
       - "/bin/sh"
       - "-c"

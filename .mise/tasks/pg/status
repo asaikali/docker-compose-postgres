@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Show container status and connection details"
+#MISE description="Show service health and connection details"
 set -eu
 
 BLUE=$(printf '\033[0;34m')
@@ -8,14 +8,23 @@ YELLOW=$(printf '\033[0;33m')
 BOLD=$(printf '\033[1m')
 RESET=$(printf '\033[0m')
 
-printf '%s\n' "${BLUE}Container status${RESET}"
-docker compose ps --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' postgres pgadmin
+printf '%s\n' "${BLUE}Service status${RESET}"
+docker compose ps --all --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' postgres pgadmin
+
+ready_port() {
+    [ "$(docker compose ps --status running --format '{{.Health}}' "$1")" = healthy ] || return 1
+    binding=$(docker compose port "$1" "$2" 2>/dev/null) || return 1
+    case "${binding##*:}" in
+        [1-9]*) printf '%s\n' "${binding##*:}" ;;
+        *) return 1 ;;
+    esac
+}
 
 printf '\n%s\n' "${YELLOW}Connection info${RESET}"
-if binding=$(docker compose port postgres 5432 2>/dev/null) && [ -n "$binding" ]; then
+if port=$(ready_port postgres 5432); then
     # Read the running container's settings and shell-quote the psql arguments with Bash's %q.
     label="${GREEN}${BOLD}PostgreSQL${RESET}"
-    docker compose exec -T postgres bash -s -- "${binding##*:}" "$label" <<'BASH'
+    docker compose exec -T postgres bash -s -- "$port" "$label" <<'BASH'
 port=$1
 label=$2
 printf '  %s  localhost:%s  user=%s  db=%s\n' "$label" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
@@ -24,11 +33,11 @@ printf '  psql        PGPASSWORD=%q psql -h localhost -p %s -U %q -d %q\n' \
     "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
 BASH
 else
-    printf '  %s\n' "${YELLOW}PostgreSQL  not running${RESET}"
+    printf '  %s\n' "${YELLOW}PostgreSQL  not ready${RESET}"
 fi
 
-if binding=$(docker compose port pgadmin 80 2>/dev/null) && [ -n "$binding" ]; then
-    printf '  %s     http://localhost:%s\n' "${GREEN}${BOLD}pgAdmin${RESET}" "${binding##*:}"
+if port=$(ready_port pgadmin 80); then
+    printf '  %s     http://localhost:%s\n' "${GREEN}${BOLD}pgAdmin${RESET}" "$port"
 else
-    printf '  %s\n' "${YELLOW}pgAdmin     not running${RESET}"
+    printf '  %s\n' "${YELLOW}pgAdmin     not ready${RESET}"
 fi

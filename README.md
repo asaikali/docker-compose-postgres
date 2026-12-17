@@ -12,7 +12,8 @@ Maven 3.10.3 for you.
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
 Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
 
-1. From the repository root, run `docker compose up -d` to start PostgreSQL 19 and pgAdmin.
+1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL 19
+   and pgAdmin and wait until both are ready.
 2. Open [pgAdmin](http://localhost:15433) and expand **Servers → Docker Compose → Databases**.
    You should see `demo1` and `demo2` alongside the default `postgres` database.
 3. Optionally, run `./mvnw spring-boot:run` and open [the sample API](http://localhost:8080/).
@@ -149,6 +150,11 @@ services:
       - postgres:/data/postgres
     ports:
       - "127.0.0.1:${PG_PORT:-15432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 ```
 
@@ -244,6 +250,48 @@ container with an existing volume skips them.
 > `docker compose down -v` removes all project volumes, including **PostgreSQL data
 > and pgAdmin settings**. Use `docker compose down` to keep your data.
 
+#### How the PostgreSQL Health Check Works
+
+Docker runs [`pg_isready`](https://www.postgresql.org/docs/current/app-pg-isready.html)
+inside the PostgreSQL container every five seconds. This utility comes with
+PostgreSQL and checks whether the server is accepting connections.
+
+```yaml
+test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+```
+
+[`CMD-SHELL`](https://docs.docker.com/reference/compose-file/workload-spec#healthcheck)
+tells Docker to run the command through the container's shell (`/bin/sh`).
+The [double dollar sign](https://docs.docker.com/reference/compose-file/interpolation/)
+leaves each variable for that shell to expand. For example, Compose passes
+`$${POSTGRES_DB}` to the shell as `${POSTGRES_DB}`, and the shell reads `demo1`
+from the container's environment. With this project's defaults, the command becomes
+
+```sh
+pg_isready -h 127.0.0.1 -U postgres -d demo1
+```
+
+`-U` specifies the user and `-d` specifies the database. The check passes when
+`pg_isready` exits with code `0`, meaning the server is accepting connections.
+It can report readiness even with incorrect credentials, so a passing check
+doesn't guarantee that an application can sign in or run a query.
+
+The pgAdmin health check uses `CMD` to run `wget` directly because all its
+arguments are fixed.
+
+##### Why the PostgreSQL Health Check Uses TCP
+
+When the data directory is empty, the [PostgreSQL image's startup script](https://github.com/docker-library/postgres/blob/master/docker-entrypoint.sh)
+starts a temporary server that accepts connections only through a Unix domain
+socket. In this project, it uses that server to create `demo1` and run the SQL
+that creates `demo2` and enables the `vector` extension. It then stops the
+temporary server and starts PostgreSQL with TCP connections enabled.
+
+Without `-h`, `pg_isready` would use the local socket in this container and
+could report success while the SQL was still running. The health check uses
+`-h 127.0.0.1` to test TCP inside the container, so `pg:start` waits for the
+server that applications will connect to.
+
 #### Port Mapping
 
 Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
@@ -283,6 +331,11 @@ pgadmin:
     - pgadmin:/var/lib/pgadmin
   ports:
     - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
   entrypoint:
     - "/bin/sh"
     - "-c"
@@ -401,8 +454,8 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 
 | Command | Effect |
 | --- | --- |
-| `mise run pg:start` | Start both services in the background and show connection details. |
-| `mise run pg:status` | Show container status and connection details. |
+| `mise run pg:start` | Start both services and wait until they're ready. |
+| `mise run pg:status` | Show service health and connection details. |
 | `mise run pg:fix` | Identify Docker containers and local processes using the requested ports. |
 | `mise run pg:logs` | Follow both logs. Press Ctrl+C to exit and leave the services running. |
 | `mise run pg:psql` | Run `psql` inside the PostgreSQL container. |
@@ -410,8 +463,14 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | `mise run pg:stop` | Stop both services and keep their containers and data. |
 | `mise run pg:clean` | Ask before removing both containers and **deleting their data**. |
 
-`pg:start` skips dependencies. Both `pg:start` and `pg:status` show the JDBC URL,
-a `psql` command, and the pgAdmin URL.
+`pg:start` starts only PostgreSQL and pgAdmin in the background and waits up to
+60 seconds for both health checks to pass. PostgreSQL must accept TCP connections
+and pgAdmin must respond to an HTTP request at `/misc/ping`. If startup fails,
+run `mise run pg:status` to check each service and `mise run pg:logs` to investigate.
+
+`pg:status` reports the current state without waiting. It shows the JDBC URL and
+`psql` command when PostgreSQL is healthy and the browser URL when pgAdmin is
+healthy. A successful `pg:start` prints the same details.
 
 [`compose.yaml`](compose.yaml) defines both host ports. To override them, set
 `PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and
@@ -466,7 +525,8 @@ mise run pg:clean --force
 ### Reusing the tasks
 
 To reuse the tasks, copy `.mise/tasks/pg/` alongside `compose.yaml` and keep the
-scripts executable. Keep the service and volume keys `postgres` and `pgadmin`.
+scripts executable. Keep the service and volume keys `postgres` and `pgadmin`
+and include both health checks so `pg:start` and `pg:status` can detect readiness.
 Cleanup uses `docker compose volumes` to find the current project's volumes and
 checks their Compose labels. Other services, their volumes, and the network stay in place.
 
