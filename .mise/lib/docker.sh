@@ -74,6 +74,31 @@ show_status() {
     docker compose ps --all --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' "$@"
 }
 
+# project_volumes VOLUME_KEY [VOLUME_KEY ...]
+# Pass keys from the top-level volumes section of the Compose file. Print
+# each matching Docker volume name on its own line, including custom names.
+# A successful lookup with no matches prints nothing. If listing or inspecting
+# volumes fails, return failure so the caller can abort before removing data.
+#   volumes=$(project_volumes redis_data redis_config) || die "Cannot list Redis volumes."
+project_volumes() (
+    # Compose's service filter skips stopped containers. List the whole
+    # project's volumes and match their Compose labels so this also works
+    # after a stop, regardless of the project name.
+    volumes=$(docker compose volumes --quiet) || exit 1
+    [ -n "$volumes" ] || exit 0
+    while IFS= read -r volume; do
+        key=$(docker volume inspect --format '{{index .Labels "com.docker.compose.volume"}}' "$volume") || exit 1
+        for requested in "$@"; do
+            if [ "$key" = "$requested" ]; then
+                printf '%s\n' "$volume"
+                break
+            fi
+        done
+    done <<EOF
+$volumes
+EOF
+)
+
 # Port conflict detection
 #
 # check_port diagnoses a failed start without jq. For a full scan, add

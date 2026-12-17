@@ -4,6 +4,7 @@
 #USAGE flag "--force" help="Skip confirmation and permanently delete PostgreSQL data and pgAdmin settings"
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
 if [ "$#" -eq 0 ]; then
     confirm "Remove the containers and permanently delete PostgreSQL data and pgAdmin settings?" || {
@@ -17,13 +18,8 @@ elif [ "$#" -ne 1 ] || [ "$1" != "--force" ]; then
     exit 2
 fi
 
-# Compose's service filter skips stopped containers. Check the project's
-# volume labels so clean also works after pg:stop, regardless of project name.
-volumes=$(docker compose volumes --quiet)
+volumes=$(project_volumes postgres pgadmin)
 docker compose rm --stop --force --volumes postgres pgadmin
 for volume in $volumes; do
-    key=$(docker volume inspect --format '{{index .Labels "com.docker.compose.volume"}}' "$volume")
-    case "$key" in
-        postgres|pgadmin) docker volume rm "$volume" ;;
-    esac
+    docker volume rm "$volume"
 done

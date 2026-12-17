@@ -601,8 +601,10 @@ and `local_listeners` while keeping prompts and container shutdown in the task.
 
 Keep the service and volume keys `postgres` and `pgadmin` and include both
 health checks so `pg:start` and `pg:status` can detect readiness.
-Cleanup uses `docker compose volumes` to find the current project's volumes and
-checks their Compose labels. Other services, their volumes, and the network stay in place.
+`pg:clean` calls `project_volumes postgres pgadmin` to find the current project's
+volumes by their keys in the top-level `volumes` section. The helper checks
+Compose labels, so it works even after `pg:stop`. Other services, their volumes,
+and the network stay in place.
 
 ## Spring Boot Application
 
