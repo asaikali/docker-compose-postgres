@@ -165,6 +165,7 @@ ports:
 Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
 Set `PGADMIN_HOST_PORT` to change the host port while keeping the loopback binding.
 pgAdmin connects directly to `postgres:5432` over the Compose network.
+If you use mise, [override the host ports in `mise.local.toml`](#overriding-host-ports-with-mise).
 
 #### Creating Databases
 
@@ -507,16 +508,6 @@ healthy. A successful `pg:start` prints the same details.
 browser. If pgAdmin is still starting, the task exits immediately and asks
 you to retry in a few seconds.
 
-[`compose.yaml`](compose.yaml) defines both host ports. To override them, set
-`POSTGRES_HOST_PORT` and `PGADMIN_HOST_PORT` when starting the services.
-The `pg:status` and `pg:admin` tasks read the live mappings with
-`docker compose port`, so you can omit the overrides when running those tasks.
-
-```bash
-POSTGRES_HOST_PORT=25434 PGADMIN_HOST_PORT=25435 mise pg:start
-mise pg:admin
-```
-
 Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 `POSTGRES_DB` from the running PostgreSQL container. Set these values under
 `services.postgres.environment` in `compose.yaml`. The `psql` command printed by
@@ -532,11 +523,33 @@ mise pg:psql -- -d demo2 -c 'SELECT current_database();'
 Run `mise pg:psql --help` for task help or `mise pg:psql -- --help` for
 the PostgreSQL client's options.
 
+### Overriding host ports with mise
+
+[`mise.toml`](mise.toml) sets the same host ports as [`compose.yaml`](compose.yaml)
+by default. PostgreSQL uses `15432` and pgAdmin uses `15433`.
+To change either port for your checkout, create `mise.local.toml` next to
+`mise.toml` in the repository root. Git ignores this file.
+
+```toml
+[env]
+POSTGRES_HOST_PORT = "25434"
+PGADMIN_HOST_PORT = "25435"
+```
+
+Include only the ports you want to change. For mise tasks, values in
+`mise.local.toml` override `mise.toml`, and both files take precedence over
+variables passed on the command line. Run `mise pg:start` to apply the changes,
+even if the containers are already running.
+
+In a mise-activated shell, scripts and `docker compose up` also inherit these
+values. The `pg:status` and `pg:admin` tasks use `docker compose port` to look up
+the ports the running containers actually use.
+
 ### Resolving port conflicts
 
-If a port is busy, run `mise pg:fix` with the same `POSTGRES_HOST_PORT` and
-`PGADMIN_HOST_PORT` overrides you used for startup. The task uses `jq` supplied by
-mise to read the requested ports from the resolved Compose configuration.
+If a port is busy, run `mise pg:fix`. The task uses `jq` supplied by mise to
+read the requested ports from the resolved Compose configuration, including
+any overrides in `mise.local.toml`.
 
 The task checks the configuration first. If PostgreSQL and pgAdmin request
 the same TCP port on overlapping host addresses, choose different values for
