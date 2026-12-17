@@ -8,8 +8,8 @@ services:
     # only consumes physical memory for data actually written).
     shm_size: 256mb
     environment:
-      POSTGRES_USER: "postgres"
-      POSTGRES_PASSWORD: "password"
+      POSTGRES_USER: "${POSTGRES_ADMIN_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:-password}"
       # POSTGRES_DB can create a single database on first startup.
       # The SQL below creates both databases with their own owners instead.
       # POSTGRES_DB: "demo1"
@@ -32,10 +32,6 @@ services:
 
   pgadmin:
     image: "dpage/pgadmin4:latest"
-    entrypoint:
-      - "/bin/sh"
-      - "-c"
-      - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
     environment:
       PGADMIN_DEFAULT_EMAIL: "admin@example.com"
       PGADMIN_DEFAULT_PASSWORD: "admin"
@@ -54,6 +50,10 @@ services:
     configs:
       - source: pgadmin_servers
         target: /pgadmin4/servers.json
+      - source: pgadmin_passfile
+        target: /tmp/pgpassfile
+        uid: "5050"
+        mode: 0600
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
       interval: 5s
@@ -78,6 +78,9 @@ configs:
 
       \connect demo2
       CREATE EXTENSION vector;
+  pgadmin_passfile:
+    content: |
+      postgres:5432:*:${POSTGRES_ADMIN_USER:-postgres}:${POSTGRES_ADMIN_PASSWORD:-password}
   pgadmin_servers:
     content: |
       {
@@ -86,7 +89,7 @@ configs:
             "Name": "Docker Compose",
             "Group": "Servers",
             "Port": 5432,
-            "Username": "postgres",
+            "Username": "${POSTGRES_ADMIN_USER:-postgres}",
             "Host": "postgres",
             "SSLMode": "prefer",
             "MaintenanceDB": "postgres",

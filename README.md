@@ -15,8 +15,9 @@ downloads Maven for you.
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
 Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
 
-If you already have a database volume from an earlier version, see
-[existing volumes](#existing-volumes) before starting the API.
+To choose a different [administrator login](#overriding-administrator-credentials-with-mise),
+set it before the first startup. If you already have a database volume, see
+[existing volumes](#existing-volumes) before changing credentials.
 
 1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL
    and pgAdmin and wait until both are ready.
@@ -81,8 +82,8 @@ services:
     image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
     shm_size: 256mb
     environment:
-      POSTGRES_USER: "postgres"
-      POSTGRES_PASSWORD: "password"
+      POSTGRES_USER: "${POSTGRES_ADMIN_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:-password}"
       # POSTGRES_DB can create a single database on first startup.
       # The SQL below creates both databases with their own owners instead.
       # POSTGRES_DB: "demo1"
@@ -141,10 +142,17 @@ for the distinction between `shared_memory_type` and `dynamic_shared_memory_type
 
 #### Database Credentials
 
-`POSTGRES_USER` and `POSTGRES_PASSWORD` set the administrative login when
-[PostgreSQL initializes an empty data directory](https://github.com/docker-library/docs/blob/master/postgres/README.md).
-pgAdmin and the administrative mise tasks use this account. If you change the
-administrator login, update the pgAdmin password file and server definition too.
+[`mise.toml`](mise.toml) sets `POSTGRES_ADMIN_USER` and `POSTGRES_ADMIN_PASSWORD`
+for mise tasks and scripts in an activated shell. Compose passes them to
+PostgreSQL as `POSTGRES_USER` and `POSTGRES_PASSWORD` and uses them to populate
+pgAdmin's [server definition and password file](#inline-config-files).
+Standalone Compose uses the same defaults. You can also export the two
+`POSTGRES_ADMIN_*` variables in your shell before running Compose.
+
+The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
+creates the administrator when it initializes an empty data directory.
+pgAdmin and the administrative mise tasks use this login. The API and Flyway
+use the separate `demo1` login created by the [SQL script](#inline-config-files).
 
 | Database | User | Local password | Purpose |
 | --- | --- | --- | --- |
@@ -152,7 +160,10 @@ administrator login, update the pgAdmin password file and server definition too.
 | `demo1` | `demo1` | `demo1` | Spring Boot API and Flyway |
 | `demo2` | `demo2` | `demo2` | pgvector example |
 
-These example passwords are for local development only.
+These example passwords are for local development only. The output of
+`docker compose config` includes the resolved password, so avoid sharing it. See
+[overriding administrator credentials](#overriding-administrator-credentials-with-mise)
+to choose a different login for your checkout.
 
 #### Port Mapping
 
@@ -175,7 +186,9 @@ If you use mise, [override the host ports in `mise.local.toml`](#overriding-host
 
 For a single database, you can set `POSTGRES_DB` and let the PostgreSQL image
 create it on first startup. If you omit it, the image defaults to the name
-of `POSTGRES_USER`, which here is `postgres`.
+of `POSTGRES_USER`. With a custom administrator name, the image also creates a
+database with that name. The health check, pgAdmin and mise tasks continue to
+use the built-in `postgres` database for administration.
 
 This project leaves `POSTGRES_DB` unset and creates both application databases
 in [one SQL script](#inline-config-files). Compose mounts it in the image's
@@ -196,6 +209,12 @@ Use `\connect` to select the database before installing any extensions.
 
 The image runs initialization scripts only when the data directory is empty.
 Restarting or recreating a container with an existing volume skips these scripts.
+Changing the administrator settings in mise or Compose updates the credentials
+pgAdmin tries to use. It does not rename a PostgreSQL role or reset its password.
+For an existing volume, update the login in PostgreSQL as well. For a password
+change, run `mise pg:psql` with the current settings, enter `\password`, and
+then update your local settings and run `mise pg:start`.
+
 A volume created with the previous setup may lack the `demo1` login the API
 now uses, even if the PostgreSQL health check passes.
 
@@ -259,10 +278,6 @@ The `pgadmin` service connects to PostgreSQL over the [Compose network](#network
 services:
   pgadmin:
     image: "dpage/pgadmin4:latest"
-    entrypoint:
-      - "/bin/sh"
-      - "-c"
-      - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
     environment:
       PGADMIN_DEFAULT_EMAIL: "admin@example.com"
       PGADMIN_DEFAULT_PASSWORD: "admin"
@@ -278,6 +293,10 @@ services:
     configs:
       - source: pgadmin_servers
         target: /pgadmin4/servers.json
+      - source: pgadmin_passfile
+        target: /tmp/pgpassfile
+        uid: "5050"
+        mode: 0600
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/misc/ping"]
       interval: 5s
@@ -290,54 +309,27 @@ We use `dpage/pgadmin4:latest` to track the latest pgAdmin release.
 The `dpage` namespace belongs to Dave Page, the lead developer and
 maintainer of the pgAdmin project — this is the official container image for pgAdmin.
 
-#### Entrypoint and Password File
+#### Password File
 
-The `PassFile` field in [`servers.json`](#inline-config-files) points to `/tmp/pgpassfile`. We override the
-container entrypoint to create that file before starting pgAdmin.
+Compose mounts the [`pgadmin_passfile` config](#inline-config-files) at
+`/tmp/pgpassfile`. The `PassFile` field in `servers.json` tells pgAdmin where
+to find it. With the default credentials, the file contains one line.
 
-```yaml
-entrypoint:
-  - "/bin/sh"
-  - "-c"
-  - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
+```text
+postgres:5432:*:postgres:password
 ```
 
-Compose passes the entire third list item to `/bin/sh -c` as one argument.
-The equivalent shell command inside the container needs quotes around that argument.
+The fields are host, port, database, username and password. The `*` matches
+every database on `postgres:5432`. See the [credential limitations](#overriding-administrator-credentials-with-mise)
+before choosing a custom login.
 
-```bash
-/bin/sh -c "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
-```
-
-The shell runs each command after `&&` only if the previous command succeeded.
-The first command writes the PostgreSQL password file.
-
-```bash
-/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile
-```
-
-The server definition in `servers.json` references the same path.
-
-```json
-{
-  "Servers": {
-    "1": {
-      "PassFile": "/tmp/pgpassfile"
-    }
-  }
-}
-```
-
-Each line uses the format `hostname:port:database:username:password`. A `*` matches
-any value in one of the first four fields. In `postgres:5432:*:postgres:password`,
-the wildcard matches every database on `postgres:5432` for the user `postgres`.
-
-On Unix, the PostgreSQL client ignores a [password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
-if the group or other users have any access. We use `chmod 600 /tmp/pgpassfile`
-to give only the owner read and write access.
-
-Finally, `/entrypoint.sh` imports the server definition and starts pgAdmin.
-When you open the server in pgAdmin, the PostgreSQL client reads the password file.
+The [pgAdmin container](https://www.pgadmin.org/docs/pgadmin4/latest/container_deployment.html)
+runs as user ID `5050`. The mount sets `uid: "5050"` and `mode: 0600` so only
+that user can read the file. On Unix, PostgreSQL clients ignore a
+[password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
+if other users have access. To check the permissions in a running container,
+run `docker compose exec pgadmin stat -c '%u %a' /tmp/pgpassfile`. Expect
+`5050 600`.
 
 #### Environment
 
@@ -367,26 +359,15 @@ You can define a database connection through the pgAdmin interface.
 
 <img src="diagrams/pgAdminConnect.png" width="400" height="500" title="PgAdmin">
 
-To avoid having to enter the connection settings we define the connection details using an
-inline config in `compose.yaml` that pgAdmin will import into its configuration.
-Setting `PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"` ensures the server definitions are
-reloaded on every container restart, not just the first launch.
+Compose substitutes `${POSTGRES_ADMIN_USER:-postgres}` directly into the
+[`pgadmin_servers` JSON](#inline-config-files) and mounts it at
+`/pgadmin4/servers.json`. The `PassFile` field points to `/tmp/pgpassfile`,
+so the password stays out of the server definition.
 
-The `pgadmin` volume preserves settings across container restarts.
-
-```yaml
-volumes:
-  - pgadmin:/var/lib/pgadmin
-```
-
-The [`pgadmin_servers` inline config](#inline-config-files) defines the server
-connection. Compose mounts it at `/pgadmin4/servers.json`, where pgAdmin reads it.
-
-```yaml
-configs:
-  - source: pgadmin_servers
-    target: /pgadmin4/servers.json
-```
+The [pgAdmin container](https://www.pgadmin.org/docs/pgadmin4/latest/container_deployment.html)
+reloads the server definition on every start because
+`PGADMIN_REPLACE_SERVERS_ON_STARTUP` is `"True"`. The `pgadmin` volume
+preserves other settings across restarts.
 
 ### Volumes, Configs, and Network
 
@@ -424,6 +405,9 @@ configs:
 
       \connect demo2
       CREATE EXTENSION vector;
+  pgadmin_passfile:
+    content: |
+      postgres:5432:*:${POSTGRES_ADMIN_USER:-postgres}:${POSTGRES_ADMIN_PASSWORD:-password}
   pgadmin_servers:
     content: |
       {
@@ -432,7 +416,7 @@ configs:
             "Name": "Docker Compose",
             "Group": "Servers",
             "Port": 5432,
-            "Username": "postgres",
+            "Username": "${POSTGRES_ADMIN_USER:-postgres}",
             "Host": "postgres",
             "SSLMode": "prefer",
             "MaintenanceDB": "postgres",
@@ -444,8 +428,9 @@ configs:
 
 The `postgres_init` script runs as the administrator. `\connect demo2` switches
 databases and keeps the same user, so the administrator installs `vector`.
-The `pgadmin_servers` config contains the pgAdmin server connection definition. Both are
-mounted into their respective containers using the `configs` section on each service.
+The `pgadmin_servers` config tells pgAdmin to connect to the administrative
+`postgres` database using the [password file](#password-file) supplied by
+`pgadmin_passfile`.
 
 #### Network
 
@@ -559,6 +544,41 @@ even if the containers are already running.
 In a mise-activated shell, scripts and `docker compose up` also inherit these
 values. The `pg:status` and `pg:admin` tasks use `docker compose port` to look up
 the ports the running containers actually use.
+
+### Overriding administrator credentials with mise
+
+Before the first `mise pg:start`, add the settings you want to override to
+the `[env]` section of `mise.local.toml` in the repository root. Git ignores
+this file.
+
+```toml
+[env]
+POSTGRES_ADMIN_USER = "local_admin"
+POSTGRES_ADMIN_PASSWORD = "local-only-example"
+```
+
+Choose credentials that work with both formats.
+
+- **Username** — Use a simple role name with letters, digits and underscores.
+  Reserve `demo1` and `demo2` for the application roles. Compose inserts the
+  username into JSON without escaping double quotes, backslashes or control
+  characters.
+- **Username and password** — Use single-line values without colons (`:`) or
+  backslashes (`\`). The [password file format](https://www.postgresql.org/docs/current/libpq-pgpass.html)
+  requires escaping those characters, and Compose inserts the values as given.
+- **Dollar signs in mise** — [mise expands environment references](https://mise.jdx.dev/environments/).
+  Write `$$` for a literal dollar sign before a variable name.
+
+If you already have PostgreSQL data, follow the
+[existing volume instructions](#existing-volumes) before changing the credentials.
+Run `mise pg:start` to start both services and `mise pg:admin` to open pgAdmin.
+The PostgreSQL administrator login is separate from pgAdmin's own
+`PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD`.
+
+Use the same environment whenever you run `docker compose up`. Outside an
+activated shell, run `mise exec -- docker compose up -d --wait` to load your
+overrides. Otherwise Compose can recreate pgAdmin with the default login
+while the database volume retains your custom login.
 
 ### Resolving port conflicts
 

@@ -5,4 +5,6 @@ jq = "latest"       # Use the newest jq installed by mise, or install the latest
 [env]
 POSTGRES_IMAGE = "pgvector/pgvector:pg19"
 POSTGRES_HOST_PORT = "15432"
+POSTGRES_ADMIN_USER = "postgres"
+POSTGRES_ADMIN_PASSWORD = "password"
 PGADMIN_HOST_PORT = "15433"
