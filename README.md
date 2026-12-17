@@ -268,7 +268,7 @@ services:
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
       PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
       PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
-      GUNICORN_ACCESS_LOGFILE: "/var/lib/pgadmin/access.log"
+      GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
       - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
     volumes:
