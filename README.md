@@ -668,8 +668,10 @@ Only include volumes dedicated to the service you intend to remove.
 
 ## Spring Boot Application
 
-The sample Spring Boot application demonstrates how to use the Docker Compose setup with
-a real application. It provides a simple REST API that serves quotes from the database.
+The sample Spring Boot application serves quotes from PostgreSQL through a REST API.
+[`QuoteRepository`](src/main/java/com/example/demo/QuoteRepository.java) uses Spring
+Framework's `JdbcClient` to run SQL queries and map each row to a
+[`Quote`](src/main/java/com/example/demo/Quote.java) record.
 
 Run `mise pg:start` followed by `mise api:start`, or run `docker compose up -d --wait`
 followed by `./mvnw spring-boot:run` from the same shell. Try the endpoints in
@@ -721,11 +723,12 @@ You can find the DDL in the file `src/main/resources/db/migration/V1__create_quo
 
 ### Testcontainers
 
-With Docker running, use `./mvnw test` to run the integration test or
-`./mvnw clean verify` for a clean build including the test. You can leave the Compose
+With Docker running, use `./mvnw test` to run the integration tests or
+`./mvnw clean verify` for a clean build including the tests. You can leave the Compose
 services stopped. [Testcontainers](https://www.testcontainers.org/) starts a separate
-PostgreSQL container. Flyway creates the schema and seeds the five quotes that the
-test checks.
+PostgreSQL container. Flyway creates the schema and seeds five quotes. The tests
+check that the repository can list the quotes, look up an ID, handle a missing ID,
+and select a random quote.
 
 [`TestDatabaseConfig`](src/test/java/com/example/demo/TestDatabaseConfig.java)
 declares a PostgreSQL container as a Spring bean using the

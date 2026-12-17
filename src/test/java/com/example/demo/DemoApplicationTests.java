@@ -1,7 +1,7 @@
 package com.example.demo;
 
-import org.assertj.core.api.Assertions;
-import org.junit.jupiter.api.DisplayName;
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,8 +15,23 @@ class DemoApplicationTests {
 	private QuoteRepository quoteRepository;
 
 	@Test
-	@DisplayName("Database has 5 quotes")
-	void databaseHas5Quotes() {
-		Assertions.assertThat(this.quoteRepository.findAll()).hasSize(5);
+	void findAllReturnsSeededQuotesInIdOrder() {
+		assertThat(quoteRepository.findAll()).extracting(Quote::id).containsExactly(1, 2, 3, 4, 5);
+	}
+
+	@Test
+	void findByIdMapsQuoteAndAuthor() {
+		assertThat(quoteRepository.findById(4))
+				.contains(new Quote(4, "Success demands singleness of purpose", "Vincent Lombardi"));
+	}
+
+	@Test
+	void findByIdReturnsEmptyForMissingQuote() {
+		assertThat(quoteRepository.findById(99)).isEmpty();
+	}
+
+	@Test
+	void randomQuoteIsOneOfTheSeededQuotes() {
+		assertThat(quoteRepository.findAll()).contains(quoteRepository.findRandomQuote());
 	}
 }
