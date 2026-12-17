@@ -1,5 +1,6 @@
 #!/bin/sh
 #MISE description="Start PostgreSQL and pgAdmin and wait until ready"
+#MISE tools={jq="latest"}
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"

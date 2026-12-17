@@ -448,7 +448,7 @@ Docker compose derives the network name from the directory name containing the
 | --- | --- |
 | mise and a POSIX shell (`sh`) | All tasks. On Windows, use WSL with Docker Desktop integration enabled. |
 | Docker with Compose | All `pg:*` tasks. Integration tests only need Docker. For `pg:clean`, check that `docker compose volumes --help` lists the `--quiet` option. |
-| `jq` | `pg:fix` declares it as a task dependency, so mise supplies it even when you copy only the PostgreSQL tasks and libraries. |
+| `jq` | `pg:clean`, `pg:fix` and `pg:start` declare it as a task dependency, so mise supplies it even when you copy only the PostgreSQL tasks and libraries. |
 | `lsof` (optional) | Identify local processes listening on busy ports. |
 | Bash inside the PostgreSQL container | Format the connection details printed by `pg:status` and `pg:start`. The supplied image includes Bash. |
 | JDK | Only the demo API tasks. Run `mise install` to use the JDK from [`mise.toml`](mise.toml). |
@@ -500,7 +500,9 @@ run `mise pg:status` to check each service and `mise pg:logs` to investigate.
 
 `pg:status` reports the current state without waiting. It shows the JDBC URL and
 `psql` command when PostgreSQL is healthy and the browser URL when pgAdmin is
-healthy. A successful `pg:start` prints the same details.
+healthy. A successful `pg:start` prints the same details. A stopped or starting
+service appears as `not ready`. If Docker cannot report health or a healthy
+service has no usable published port, `pg:status` exits with an error.
 
 `pg:admin` checks pgAdmin's health and published port before opening your
 browser. If pgAdmin is still starting, the task exits immediately and asks
@@ -599,7 +601,7 @@ Either error stops the scan before the task offers to stop any containers.
 - **Local processes** — For ports Docker hasn't claimed, the task uses `lsof`
   to show the command, PID, and user of each visible listener. It never offers
   to stop local processes. If `lsof` is unavailable, the task warns you and
-  skips this check.
+  skips this check. If `lsof` reports an inspection error, the task fails.
 
 Without an interactive terminal, the task only reports conflicts. After freeing
 the ports or choosing different ones, run `mise pg:start` again.
@@ -609,6 +611,7 @@ the ports or choosing different ones, run `mise pg:start` again.
 Run `mise pg:stop` to keep your data. To remove both containers and
 **permanently delete PostgreSQL data and pgAdmin settings**, run
 `mise pg:clean`. Type `y` or `yes` to confirm, or press Enter to cancel.
+Cleanup leaves external volumes and volumes from earlier names in place.
 
 Without an interactive terminal, `pg:clean` exits with an error before making
 any changes unless you pass `--force`. Use this command to skip the prompt in
@@ -660,8 +663,9 @@ service name from your Compose file and the port **inside** the container.
 `published_port` returns the current host port. Use `ready_port` when the
 service must also pass its health check.
 
-Use `check_port` to diagnose a failed port mapping during startup without `jq`.
-For a full conflict scan, add `#MISE tools={jq="latest"}` to the task and pass
+Add `#MISE tools={jq="latest"}` to tasks that use `project_volumes` or the
+port conflict helpers. Use `check_port` to diagnose a failed port mapping
+during startup. For a full conflict scan, pass
 service and container port pairs to `configured_ports`, e.g. `configured_ports cache:6379`.
 See [`pg:fix`](.mise/tasks/pg/fix) for how to combine `conflicting_containers`
 and `local_listeners` while keeping prompts and container shutdown in the task.
@@ -670,8 +674,8 @@ Keep the service and volume keys `postgres` and `pgadmin` and include both
 health checks so `pg:start` and `pg:status` can detect readiness.
 `pg:clean` calls `project_volumes postgres pgadmin` to find the current project's
 volumes by their keys in the top-level `volumes` section. The helper checks
-Compose labels, so it works even after `pg:stop`. Other services, their volumes,
-and the network stay in place.
+the resolved volume names and Compose labels, so it works even after `pg:stop`.
+Other services, their volumes, and the network stay in place.
 
 #### Adapting the tasks to another service
 

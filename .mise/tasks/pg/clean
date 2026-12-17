@@ -1,6 +1,7 @@
 #!/bin/sh
 #MISE description="Delete PostgreSQL and pgAdmin containers and their data"
 #MISE raw=true
+#MISE tools={jq="latest"}
 #USAGE flag "--force" help="Skip confirmation and permanently delete PostgreSQL data and pgAdmin settings"
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"

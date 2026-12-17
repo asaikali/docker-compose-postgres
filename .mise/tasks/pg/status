@@ -22,11 +22,13 @@ BASH
     )
     success "$details"
 else
+    [ "$?" -eq 1 ] || die "Could not determine PostgreSQL health or published port."
     info "  PostgreSQL  not ready"
 fi
 
 if port=$(ready_port pgadmin 80); then
     success "  pgAdmin     http://localhost:$port"
 else
+    [ "$?" -eq 1 ] || die "Could not determine pgAdmin health or published port."
     info "  pgAdmin     not ready"
 fi

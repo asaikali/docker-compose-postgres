@@ -59,12 +59,14 @@ published_port() (
 
 # ready_port SERVICE CONTAINER_PORT
 # For a single-container service, print its host port only when healthy.
-# This is an immediate check. It fails if the service has no health check.
+# Return 1 for a service that isn't healthy yet and 2 for a failed lookup
+# or a healthy service without a usable port.
 #   if port=$(ready_port dashboard 80); then open_browser "http://localhost:$port"; fi
-ready_port() {
-    [ "$(service_health "$1")" = healthy ] || return 1
-    published_port "$1" "$2"
-}
+ready_port() (
+    health=$(service_health "$1") || exit 2
+    [ "$health" = healthy ] || exit 1
+    published_port "$1" "$2" || exit 2
+)
 
 # show_status [SERVICE ...]
 # Print a table of running and stopped containers. Omit the service names for
@@ -81,28 +83,33 @@ show_status() {
 # volumes fails, return failure so the caller can abort before removing data.
 #   volumes=$(project_volumes redis_data redis_config) || die "Cannot list Redis volumes."
 project_volumes() (
-    # Compose's service filter skips stopped containers. List the whole
-    # project's volumes and match their Compose labels so this also works
-    # after a stop, regardless of the project name.
+    # The project list includes old volumes after a rename. Restrict it to
+    # current, managed names before checking the key label. Avoid filtering
+    # by service because Compose skips stopped containers in that case.
+    config=$(docker compose config --format json) || exit 1
     volumes=$(docker compose volumes --quiet) || exit 1
     [ -n "$volumes" ] || exit 0
-    while IFS= read -r volume; do
+    candidates=$(printf '%s\n' "$config" | jq -r --arg volumes "$volumes" '
+        ($volumes | split("\n")) as $existing |
+        $ARGS.positional[] as $key |
+        .volumes[$key] | select(.external != true and .name != null) |
+        select(.name as $name | $existing | index($name) != null) |
+        "\($key) \(.name)"
+    ' --args "$@") || exit 1
+    [ -n "$candidates" ] || exit 0
+    while read -r requested volume; do
         key=$(docker volume inspect --format '{{index .Labels "com.docker.compose.volume"}}' "$volume") || exit 1
-        for requested in "$@"; do
-            if [ "$key" = "$requested" ]; then
-                printf '%s\n' "$volume"
-                break
-            fi
-        done
+        if [ "$key" = "$requested" ]; then
+            printf '%s\n' "$volume"
+        fi
     done <<EOF
-$volumes
+$candidates
 EOF
 )
 
 # Port conflict detection
 #
-# check_port diagnoses a failed start without jq. For a full scan, add
-# `#MISE tools={jq="latest"}` to the task. The three scan helpers exchange
+# Add `#MISE tools={jq="latest"}` to tasks using these helpers. They exchange
 # JSON to keep host addresses, ports and container IDs together.
 #
 #   ports=$(configured_ports cache:6379 dashboard:80)
@@ -171,7 +178,7 @@ conflicting_containers() (
     fi
 
     # Batch the hex IDs in one inspect call where possible. Request only IDs
-    # and published bindings. A wildcard bind overlaps any host IP.
+    # and published bindings. Explicit wildcards match their own IP family.
     bindings=$(printf '%s\n' "$ids" | xargs docker container inspect --format \
         '{"id":"{{.Id}}","ports":{{json .NetworkSettings.Ports}}}') || exit 1
     printf '%s\n' "$bindings" | jq -cse --argjson wanted "$wanted" '
@@ -181,8 +188,9 @@ conflicting_containers() (
                 (.ports // {}) | to_entries[] | select(.key | endswith("/tcp")) | .value[]? |
                 . as $bound | $wanted[] |
                 select(.published == $bound.HostPort) |
-                select(.host_ip == $bound.HostIp or (.host_ip // "0.0.0.0") == "0.0.0.0"
-                    or $bound.HostIp == "0.0.0.0") |
+                select(.host_ip == null or .host_ip == $bound.HostIp or
+                    ((.host_ip | contains(":")) == ($bound.HostIp | contains(":")) and
+                        ([.host_ip, $bound.HostIp] | any(. == "0.0.0.0" or . == "::")))) |
                 .published
             ] | unique)
         }) | map(select(.value != [])) | from_entries
@@ -193,12 +201,12 @@ conflicting_containers() (
 # Print one diagnostic per visible TCP listener on the requested addresses.
 # Skip ports claimed by Docker to avoid reporting Docker's own port forwarders.
 # Return 0 even if no listeners match, 2 if lsof is needed but unavailable,
-# or 1 if the input cannot be processed. Never signal a local process.
+# or 1 on an inspection or processing error. Never signal a local process.
 local_listeners() (
     bindings=$(printf '%s\n' "$1" | jq -r --argjson matches "$2" '
         [$matches[][]] as $busy |
         .[] | select(.published as $port | $busy | index($port) == null) |
-        (.host_ip // "0.0.0.0") + ":" + .published
+        (.host_ip // "*") + ":" + .published
     ') || exit 1
     [ -n "$bindings" ] || exit 0
     command -v lsof >/dev/null 2>&1 || exit 2
@@ -208,19 +216,33 @@ local_listeners() (
     while IFS= read -r binding; do
         ip=${binding%:*}
         port=${binding##*:}
-        lsof -nP -iTCP:"$port" -sTCP:LISTEN -FpcuLn |
-            awk -v ip="$ip" -v port="$port" '
-                /^p/ { pid = substr($0, 2); user = "unknown" }
-                /^c/ { command = substr($0, 2) }
-                /^u/ { user = substr($0, 2) }
-                /^L/ { user = substr($0, 2) }
-                /^n/ {
-                    address = substr($0, 2)
-                    sub(/:[0-9]+$/, "", address)
-                    if (ip == "0.0.0.0" || address == "*" || address == ip || address == "[" ip "]")
-                        printf "Port conflict with local process %s (PID %s, user %s) on TCP %s.\n", command, pid, user, port
-                }
-            '
+        case "$ip" in
+            '*') family= ;;
+            *:*) family=6 ;;
+            *)   family=4 ;;
+        esac
+        # lsof also exits 1 with no output when there are no listeners.
+        # Capture diagnostics so an inspection error cannot look like a free port.
+        fields=$(lsof -nP "-i${family}TCP:$port" -sTCP:LISTEN -FpcuLn 2>&1) || {
+            if [ "$?" -eq 1 ] && [ -z "$fields" ]; then
+                continue
+            fi
+            printf 'Could not inspect TCP port %s with lsof. %s\n' "$port" "$fields" >&2
+            exit 1
+        }
+        printf '%s\n' "$fields" | awk -v ip="$ip" -v port="$port" '
+            /^p/ { pid = substr($0, 2); user = "unknown" }
+            /^c/ { command = substr($0, 2) }
+            /^u/ { user = substr($0, 2) }
+            /^L/ { user = substr($0, 2) }
+            /^n/ {
+                address = substr($0, 2)
+                sub(/:[0-9]+$/, "", address)
+                if (ip == "*" || ip == "0.0.0.0" || ip == "::" ||
+                    address == "*" || address == ip || address == "[" ip "]")
+                    printf "Port conflict with local process %s (PID %s, user %s) on TCP %s.\n", command, pid, user, port
+            }
+        ' || exit 1
     done <<EOF
 $bindings
 EOF
@@ -245,23 +267,38 @@ check_port() (
     # The container retains the requested host port even when binding failed.
     id=$(container_id --all "$service" 2>/dev/null) || exit 1
     [ -n "$id" ] || exit 1
-    port=$(docker inspect --format \
-        "{{range index .HostConfig.PortBindings \"$target/tcp\"}}{{.HostPort}}{{end}}" "$id") || exit 1
-    if [ -z "$port" ]; then
+    bindings=$(docker inspect --format \
+        "{{json (index .HostConfig.PortBindings \"$target/tcp\")}}" "$id") || exit 1
+    ports=$(printf '%s\n' "$bindings" | jq -ce '
+        [.[]? | select(.HostPort != "" and .HostPort != null) |
+            {published: .HostPort, host_ip: (if .HostIp == "" then null else .HostIp end)}]
+    ') || exit 1
+    if [ "$ports" = '[]' ]; then
         error "$service has no published port for $target/tcp. Check the Compose port mapping."
         exit 1
     fi
 
-    owner=$(docker ps --format '{{.Names}} {{.Ports}}' |
-        awk -v port="$port" 'index($0, ":" port "->") {print $1}')
-    if [ -n "$owner" ]; then
-        error "$service cannot publish port $port. Docker container $owner is using it."
+    matches=$(conflicting_containers "$ports") || exit 1
+    owners=$(printf '%s\n' "$matches" | jq -r --arg self "$id" '
+        del(.[$self]) | to_entries[] | .key + " " + (.value | join(", "))
+    ') || exit 1
+    if [ -n "$owners" ]; then
+        while read -r owner numbers; do
+            name=$(docker container inspect --format '{{.Name}}' "$owner") || exit 1
+            error "$service cannot publish TCP port $numbers. Docker container ${name#/} is using it."
+        done <<EOF
+$owners
+EOF
         info "Run 'mise ${namespace}:fix' to review conflicts and choose which containers to stop."
-    elif command -v lsof >/dev/null && lsof -nP -iTCP:"$port" -sTCP:LISTEN; then
-        error "$service cannot publish port $port. A local process is listening on it."
     else
-        error "$service has no active mapping for port $port. Check 'mise ${namespace}:logs'."
-        exit 1
+        listeners=$(local_listeners "$ports" "$matches") || {
+            [ "$?" -eq 2 ] || exit 1
+        }
+        if [ -z "$listeners" ]; then
+            error "$service has no active mapping for $target/tcp. Check 'mise ${namespace}:logs'."
+            exit 1
+        fi
+        error "$listeners"
     fi
     info "Set $variable to a free port and retry 'mise ${namespace}:start'."
     exit 1
