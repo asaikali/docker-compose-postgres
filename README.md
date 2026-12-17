@@ -75,10 +75,7 @@ The `postgres` service in [`compose.yaml`](compose.yaml) runs PostgreSQL with pg
 ```yaml
 services:
   postgres:
-    # image: "postgres:19"
-    image: "pgvector/pgvector:pg19"
-    labels:
-      org.springframework.boot.service-connection: postgres
+    image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
     shm_size: 256mb
     environment:
       POSTGRES_USER: "postgres"
@@ -119,15 +116,14 @@ CREATE EXTENSION vector;
 The `demo1` database does not have pgvector enabled, keeping it as a standard PostgreSQL
 database for the Spring Boot sample application.
 
-For a **new data volume** with standard PostgreSQL, make two changes in `compose.yaml`.
-First, select the standard image under `services.postgres`.
+Compose and [Testcontainers](#testcontainers) both read `POSTGRES_IMAGE` and
+default to `pgvector/pgvector:pg19`. Set it in [`mise.toml`](mise.toml) for the
+project or in the `[env]` section of `mise.local.toml` for your checkout.
+For example, to select a specific pgvector release for PostgreSQL 19, use
+`POSTGRES_IMAGE = "pgvector/pgvector:1.0.0-pg19"`.
 
-```yaml
-image: "postgres:19"
-# image: "pgvector/pgvector:pg19"
-```
-
-Then keep only `CREATE DATABASE demo2;` in `configs.postgres_init.content`.
+To use standard PostgreSQL with a **new data volume**, set `POSTGRES_IMAGE` to
+`postgres:19` and keep only `CREATE DATABASE demo2;` in `configs.postgres_init.content`.
 The standard image lacks pgvector, so `CREATE EXTENSION vector;` would fail during
 initialization. If an existing database uses vector data, keep the pgvector image
 until you've migrated that data.
@@ -148,7 +144,10 @@ for the distinction between `shared_memory_type` and `dynamic_shared_memory_type
 #### Database Credentials
 
 `POSTGRES_USER` and `POSTGRES_PASSWORD` set the administrative login when
-PostgreSQL initializes an empty data directory.
+[PostgreSQL initializes an empty data directory](https://github.com/docker-library/docs/blob/master/postgres/README.md).
+Changing the environment later leaves existing roles, passwords and databases
+unchanged. If you change the login, update the database, the pgAdmin password
+file and server definition, and the sample application's datasource settings.
 
 #### Port Mapping
 
@@ -257,8 +256,6 @@ The `pgadmin` service connects to PostgreSQL over the [Compose network](#network
 services:
   pgadmin:
     image: "dpage/pgadmin4:latest"
-    labels:
-      org.springframework.boot.ignore: true
     entrypoint:
       - "/bin/sh"
       - "-c"
@@ -454,7 +451,7 @@ Docker compose derives the network name from the directory name containing the
 | Tool | When you need it |
 | --- | --- |
 | mise and a POSIX shell (`sh`) | All tasks. On Windows, use WSL with Docker Desktop integration enabled. |
-| Docker with Compose | All `pg:*` tasks, API startup and integration tests. For `pg:clean`, check that `docker compose volumes --help` lists the `--quiet` option. |
+| Docker with Compose | All `pg:*` tasks. Integration tests only need Docker. For `pg:clean`, check that `docker compose volumes --help` lists the `--quiet` option. |
 | `jq` | `pg:fix` declares it as a task dependency, so mise supplies it even when you copy only the PostgreSQL tasks and libraries. |
 | `lsof` (optional) | Identify local processes listening on busy ports. |
 | Bash inside the PostgreSQL container | Format the connection details printed by `pg:status` and `pg:start`. The supplied image includes Bash. |
@@ -470,11 +467,16 @@ The [API tasks](.mise/tasks/api) use the project's Maven Wrapper.
 | `mise api:build` | `verify` | Run the tests and package the executable JAR in `target/`. |
 | `mise api:clean` | `clean` | Remove Maven build output from `target/`. |
 
-You can run `mise api:start` directly from a clean checkout. The terminal
-shows the application logs until you press Ctrl+C. Spring Boot
-[manages the Compose services](#docker-compose-support) unless you started
-them separately. To keep PostgreSQL and pgAdmin running after the API stops,
-run `mise pg:start` first.
+Start PostgreSQL before launching the API. The API fails to start if it
+cannot connect to the database.
+
+```bash
+mise pg:start
+mise api:start
+```
+
+Ctrl+C stops the API and leaves PostgreSQL and pgAdmin running. Use
+`mise pg:stop` when you're done with them.
 
 ### PostgreSQL and pgAdmin
 
@@ -669,7 +671,8 @@ Only include volumes dedicated to the service you intend to remove.
 The sample Spring Boot application demonstrates how to use the Docker Compose setup with
 a real application. It provides a simple REST API that serves quotes from the database.
 
-Run `./mvnw spring-boot:run` and try the endpoints in
+Run `mise pg:start` followed by `mise api:start`, or run `docker compose up -d --wait`
+followed by `./mvnw spring-boot:run` from the same shell. Try the endpoints in
 [`MessageController`](src/main/java/com/example/demo/MessageController.java).
 
 | Request | Response |
@@ -688,69 +691,28 @@ For example, [`GET /quotes/4`](http://localhost:8080/quotes/4) returns this seed
 }
 ```
 
-### Docker Compose Support
+### Connecting to PostgreSQL
 
-Spring Boot provides built-in Docker Compose support via the `spring-boot-docker-compose`
-dependency. When you run `./mvnw spring-boot:run`, Spring Boot automatically:
-
-1. Detects the `compose.yaml` in the project directory
-2. Starts the containers if they aren't already running
-3. Reads each container's labels, ports, and environment variables
-4. Auto-configures connection details (datasource URL, username, password, database name)
-5. Runs `docker compose down` on shutdown if Spring Boot started the services
-
-This means **no datasource configuration is needed in `application.yml`**. Spring Boot
-derives everything from the running container. The key that makes this work is the
-`org.springframework.boot.service-connection` label on the postgres service:
-
-```yaml
-services:
-  postgres:
-    labels:
-      org.springframework.boot.service-connection: postgres
-```
-
-This label tells Spring Boot that this container provides a PostgreSQL service connection.
-Spring Boot reads the container's mapped port and the `POSTGRES_USER`,
-`POSTGRES_PASSWORD`, and `POSTGRES_DB` environment variables to configure the
-datasource automatically. Changing `POSTGRES_HOST_PORT` requires no edits to
-`application.yml`.
-
-The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
-uses these environment variables to initialize an empty data directory. Changing them
-later leaves existing roles, passwords, and databases unchanged. Update the database
-itself to match any new settings. Keep the username in `pgadmin_servers` and the
-credentials in the pgAdmin entrypoint in sync as well.
-
-The pgadmin service has a different label to opt out of this auto-configuration:
-
-```yaml
-services:
-  pgadmin:
-    labels:
-      org.springframework.boot.ignore: true
-```
-
-The `application.yml` controls the Docker Compose lifecycle behavior:
+The API connects to `demo1` using the datasource in
+[`application.yml`](src/main/resources/application.yml).
 
 ```yaml
 spring:
-  docker:
-    compose:
-      lifecycle-management: start-and-stop
-      start:
-        command: up
-      stop:
-        command: down
-        timeout: 1m
+  datasource:
+    url: "jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:15432}/demo1"
+    username: postgres
+    password: password
 ```
 
-If you start the services first with `docker compose up -d` or `mise pg:start`,
-[Spring Boot](https://docs.spring.io/spring-boot/reference/features/dev-services.html)
-reuses them and leaves them running when the application exits. Use `mise pg:stop`
-to stop the two containers or `docker compose down` to remove the project's containers
-and network. Both preserve the data volumes. To let Spring Boot manage the full
-lifecycle, run `./mvnw spring-boot:run` with the services stopped.
+Compose and the API read `POSTGRES_HOST_PORT` from the environment. Both use
+`15432` when it is unset. If you [change the port](#overriding-host-ports-with-mise),
+run `mise pg:start` to apply the new mapping, then restart the API.
+When launching the API from an IDE,
+set the same port in the run configuration if the IDE doesn't inherit your shell
+environment.
+
+The API connects to an existing database. For a variant where Spring Boot
+manages the containers, see the [appendix](#appendix).
 
 ### Flyway
 
@@ -765,88 +727,78 @@ services stopped. [Testcontainers](https://www.testcontainers.org/) starts a sep
 PostgreSQL container. Flyway creates the schema and seeds the five quotes that the
 test checks.
 
-#### Evolution of Testcontainers Support in Spring Boot
-
-Spring Boot's Testcontainers integration has evolved significantly over time:
-
-**Before Spring Boot 3.1** — there were two approaches, both requiring manual wiring:
-
-1. **JDBC URL trick** — a specially formatted URL like `jdbc:tc:postgresql:15:///demo1`
-   in `application.yml` that Testcontainers intercepts to spin up a container. Simple but
-   opaque, and the postgres version is buried in a config file.
-
-2. **`@DynamicPropertySource`** — using the `@Testcontainers` JUnit extension with
-   `@Container` fields and manually setting Spring properties from the container:
-   ```java
-   @DynamicPropertySource
-   static void properties(DynamicPropertyRegistry registry) {
-       registry.add("spring.datasource.url", postgres::getJdbcUrl);
-       registry.add("spring.datasource.username", postgres::getUsername);
-       registry.add("spring.datasource.password", postgres::getPassword);
-   }
-   ```
-   Verbose and error-prone — every test class needed the same boilerplate.
-
-**Spring Boot 3.1 (May 2023)** — introduced three new features:
-
-1. **`@ServiceConnection`** — auto-configures connection details from a container. No manual
-   property wiring needed.
-
-2. **Container `@Bean` methods** — declare containers as Spring beans in a `@TestConfiguration`.
-   Spring manages the lifecycle, ensuring containers start before dependent beans and stop
-   after them.
-
-3. **`@ImportTestcontainers`** — for sharing container definitions via interfaces instead
-   of inheritance.
-
-#### Recommended Approach: `@Bean` + `@ServiceConnection`
-
-This repo uses the Spring team's recommended approach. The container is declared as a
-Spring bean with `@ServiceConnection` in a `@TestConfiguration` class:
+[`TestDatabaseConfig`](src/test/java/com/example/demo/TestDatabaseConfig.java)
+declares a PostgreSQL container as a Spring bean using the
+[Testcontainers 2.x PostgreSQL module](https://java.testcontainers.org/modules/databases/postgres/).
 
 ```java
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
 @TestConfiguration(proxyBeanMethods = false)
 class TestDatabaseConfig {
 
     @Bean
     @ServiceConnection
-    PostgreSQLContainer<?> postgres() {
-        return new PostgreSQLContainer<>("postgres:19");
+    PostgreSQLContainer postgres(@Value("${POSTGRES_IMAGE:pgvector/pgvector:pg19}") String image) {
+        return new PostgreSQLContainer(image);
     }
 }
 ```
 
-Test classes import this configuration:
+[`DemoApplicationTests`](src/test/java/com/example/demo/DemoApplicationTests.java)
+imports the configuration with `@Import(TestDatabaseConfig.class)`.
+[Spring Boot](https://docs.spring.io/spring-boot/reference/testing/testcontainers.html)
+starts the container before the beans that depend on it and stops it when the
+test application context closes. Tests that reuse a cached context share its data.
 
-```java
-@SpringBootTest
-@Import(TestDatabaseConfig.class)
-class DemoApplicationTests {
+`@ServiceConnection` supplies the container's JDBC URL and credentials. These
+take precedence over the development datasource. Testcontainers assigns a
+free host port, so tests can run alongside the API. Flyway runs against the
+test database. The Compose volumes and `demo2` initialization script are
+specific to local development.
 
-    @Autowired
-    private QuoteRepository quoteRepository;
+Run `mise api:build` to test with the image configured in mise. The
+[CI workflow](.github/workflows/maven.yml) loads the project environment from
+`mise.toml` before running Maven. Outside mise, export `POSTGRES_IMAGE` to
+override the default for both Compose and Maven.
 
-    @Test
-    @DisplayName("Database has 5 quotes")
-    void databaseHas5Quotes() {
-        Assertions.assertThat(this.quoteRepository.findAll()).hasSize(5);
-    }
-}
+## Appendix
+
+### Optional Spring Boot Docker Compose support
+
+If you want [Spring Boot to start Compose services](https://docs.spring.io/spring-boot/reference/features/dev-services.html)
+when the API starts, add this dependency to your application's `pom.xml`.
+
+```xml
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-docker-compose</artifactId>
+    <scope>runtime</scope>
+    <optional>true</optional>
+</dependency>
 ```
 
-This approach is preferred over the JUnit `@Container` field approach because Spring
-controls the container lifecycle — it starts the container before dependent beans initialize
-and stops it after they are destroyed. With the JUnit approach, the container may shut down
-before Spring destroys beans that still hold database connections, causing errors during
-cleanup.
+Add the following labels to the existing services in `compose.yaml`. The first
+identifies the pgvector image as PostgreSQL so Spring Boot can discover its
+mapped port, credentials and database name. The second excludes pgAdmin from
+Spring Boot's readiness checks and service connections.
 
-No separate test `application.yml` is needed. [Spring Boot](https://docs.spring.io/spring-boot/reference/testing/testcontainers.html)
-starts the container bean once per test application context. Test classes that reuse
-the same cached context share the container and its data. A new context with this
-configuration gets a fresh container.
+```yaml
+services:
+  postgres:
+    labels:
+      org.springframework.boot.service-connection: postgres
+  pgadmin:
+    labels:
+      org.springframework.boot.ignore: true
+```
 
-## Conclusion
-
-Using `docker compose up` to launch PostgreSQL and pgAdmin simplifies local development
-environment configuration. Combined with Spring Boot's Docker Compose support, the entire
-datasource configuration is derived automatically from the running containers.
+Start with the services stopped and run `./mvnw spring-boot:run` directly.
+Spring Boot starts the services and uses their connection details in preference
+to the datasource properties. By default, it stops services it started when
+the application exits. If you ran `mise pg:start` first, Spring Boot reuses
+the running services and leaves them running.

@@ -18,5 +18,11 @@ jobs:
         java-version: '25'
         distribution: 'temurin'
         cache: maven
+    - name: Load project environment from mise.toml
+      uses: jdx/mise-action@v5
+      with:
+        install: false
+        add_shims_to_path: false
+        env: true
     - name: Build with Maven
       run: ./mvnw -B package

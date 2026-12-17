@@ -1,12 +1,7 @@
 services:
   postgres:
-    # Use pgvector image for vector similarity search support (AI/embeddings).
-    # To use standard postgres without pgvector, swap the image lines below.
-    # image: "postgres:19"
-    image: "pgvector/pgvector:pg19"
-    labels:
-      # see https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/#features.docker-compose.custom-images for details
-      org.springframework.boot.service-connection: postgres
+    # The demo2 initialization script requires an image with pgvector installed.
+    image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
     # Docker defaults to 64mb /dev/shm which can cause "No space left on device" errors.
     # PostgreSQL uses shared memory for shared_buffers (default 128mb), locks, and parallel queries.
     # 256mb provides headroom beyond the default shared_buffers without pre-allocating RAM (tmpfs
@@ -35,8 +30,6 @@ services:
 
   pgadmin:
     image: "dpage/pgadmin4:latest"
-    labels:
-      org.springframework.boot.ignore: true
     entrypoint:
       - "/bin/sh"
       - "-c"

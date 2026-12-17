@@ -1,28 +1,10 @@
 spring:
-  # The datasource url, username, and password are not needed here because
-  # spring-boot-docker-compose auto-configures them from the running postgres
-  # container. The compose.yaml postgres service has the label
-  # org.springframework.boot.service-connection: postgres which tells Spring Boot
-  # to read the container's mapped port, credentials, and database name
-  # (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB) and configure the datasource
-  # automatically. You can change POSTGRES_HOST_PORT or the database credentials
-  # without editing this file.
-  #
-  # datasource:
-  #   url: "jdbc:postgresql://127.0.0.1:15432/demo1"
-  #   username: postgres
-  #   password: password
+  datasource:
+    url: "jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:15432}/demo1"
+    username: postgres
+    password: password
   jpa:
     open-in-view: false
-  docker:
-    compose:
-      # details at https://docs.spring.io/spring-boot/docs/current/reference/htmlsingle/#features.docker-compose.lifecycle
-      lifecycle-management: start-and-stop
-      start:
-        command: up
-      stop:
-        command: down
-        timeout: 1m
 
 management:
   endpoints:
