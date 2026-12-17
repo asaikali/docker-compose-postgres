@@ -4,15 +4,18 @@
 
 ## Quick start
 
-You need Docker with Compose 2.23.1 or later. The optional Spring Boot 4.2.0 sample
-and its tests require JDK 25. Run `mise install` in the repository root to install
-the Temurin JDK and `jq` specified in [`mise.toml`](mise.toml). The Maven Wrapper downloads
-Maven 3.10.3 for you.
+You need Docker with Compose. Run `docker compose config --quiet` from the
+repository root to check that Compose can read [`compose.yaml`](compose.yaml),
+including its inline configuration files.
+
+For the optional Spring Boot sample and its tests, run `mise install` to install
+the JDK and `jq` specified in [`mise.toml`](mise.toml). The Maven Wrapper
+downloads Maven for you.
 
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
 Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
 
-1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL 19
+1. From the repository root, run `docker compose up -d --wait` to start PostgreSQL
    and pgAdmin and wait until both are ready.
 2. Open [pgAdmin](http://localhost:15433) and expand **Servers → Docker Compose → Databases**.
    You should see `demo1` and `demo2` alongside the default `postgres` database.
@@ -84,10 +87,9 @@ settings across container restarts.
 
 #### Inline Config Files
 
-Docker Compose v2.23.1+ supports inline config files using the top-level `configs` section
-with a `content` field. This lets you define small configuration files directly inside
-`compose.yaml` instead of maintaining separate files on disk. Compose mounts the
-content as a read-only file inside the container at the path specified by `target`.
+The `content` field in the top-level `configs` section lets you define small
+configuration files directly in `compose.yaml`. Compose mounts the content as
+a read-only file inside the container at the path specified by `target`.
 
 ```yaml
 configs:
@@ -161,7 +163,7 @@ services:
 #### pgvector
 
 This repo uses the [pgvector](https://github.com/pgvector/pgvector) image
-(`pgvector/pgvector:pg19`) instead of the standard `postgres:19` image. The pgvector image
+specified in [`compose.yaml`](compose.yaml). The pgvector image
 is built on top of the official PostgreSQL image — it's fully compatible with the same
 environment variables, init scripts, and volume mounts — but includes the pgvector extension
 pre-installed. pgvector adds vector similarity search to PostgreSQL, which is useful for
@@ -207,7 +209,7 @@ database volume has free space.
 
 `shm_size: 256mb` raises Docker's default `/dev/shm` limit from 64 MiB to 256 MiB
 without reserving that memory up front. See the
-[PostgreSQL memory settings](https://www.postgresql.org/docs/19/runtime-config-resource.html)
+[PostgreSQL memory settings](https://www.postgresql.org/docs/current/runtime-config-resource.html)
 for the distinction between `shared_memory_type` and `dynamic_shared_memory_type`.
 
 #### Creating Databases
@@ -436,7 +438,7 @@ Each line uses the format `hostname:port:database:username:password`. A `*` matc
 any value in one of the first four fields. In `postgres:5432:*:postgres:password`,
 the wildcard matches every database on `postgres:5432` for the user `postgres`.
 
-On Unix, the PostgreSQL client ignores a [password file](https://www.postgresql.org/docs/19/libpq-pgpass.html)
+On Unix, the PostgreSQL client ignores a [password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
 if the group or other users have any access. We use `chmod 600 /tmp/pgpassfile`
 to give only the owner read and write access.
 
@@ -445,11 +447,20 @@ When you open the server in pgAdmin, the PostgreSQL client reads the password fi
 
 ## Using mise
 
+### Prerequisites
+
+| Tool | When you need it |
+| --- | --- |
+| mise and a POSIX shell (`sh`) | All tasks. On Windows, use WSL with Docker Desktop integration enabled. |
+| Docker with Compose | All `pg:*` tasks, API startup and integration tests. For `pg:clean`, check that `docker compose volumes --help` lists the `--quiet` option. |
+| `jq` | `pg:fix` declares it as a task dependency, so mise supplies it even when you copy only the PostgreSQL tasks and libraries. |
+| `lsof` (optional) | Identify local processes listening on busy ports. |
+| Bash inside the PostgreSQL container | Format the connection details printed by `pg:status` and `pg:start`. The supplied image includes Bash. |
+| JDK | Only the demo API tasks. Run `mise install` to use the JDK from [`mise.toml`](mise.toml). |
+
 ### Demo API
 
-The [API tasks](.mise/tasks/api) use the project's Maven Wrapper and JDK 25.
-Run `mise install` to install the JDK. Docker must be running for startup and
-the integration test.
+The [API tasks](.mise/tasks/api) use the project's Maven Wrapper.
 
 | Command | Maven Wrapper goals | Effect |
 | --- | --- | --- |
@@ -468,8 +479,7 @@ run `mise pg:start` first.
 Use the [mise tasks](.mise/tasks/pg) to manage just `postgres` and `pgadmin`
 when your Compose project includes other services.
 
-The tasks require a POSIX shell (`sh`) and Docker Compose. On Windows, run them
-inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
+On WSL, `pg:admin` uses `wslview` or
 `explorer.exe` to open the Windows browser, falling back to `xdg-open`.
 
 | Command | Effect |
@@ -527,6 +537,12 @@ If a port is busy, run `mise pg:fix` with the same `PG_PORT` and
 `PGADMIN_PORT` overrides you used for startup. The task uses `jq` supplied by
 mise to read the requested ports from the resolved Compose configuration.
 
+The task checks the configuration first. If PostgreSQL and pgAdmin request
+the same TCP port on overlapping host addresses, choose different values for
+`PG_PORT` and `PGADMIN_PORT`. If a mapping is missing, check the service name
+and container port in [`pg:fix`](.mise/tasks/pg/fix) against `compose.yaml`.
+Either error stops the scan before the task offers to stop any containers.
+
 - **Docker containers** — The task shows each conflicting container and its
   ports. Type `y` or `yes` to stop that container, or press Enter to skip it.
   It ignores this project's `postgres` and `pgadmin` containers.
@@ -566,7 +582,8 @@ compose.yaml
   tasks/pg/
 ```
 
-Keep the task scripts executable and run them through mise. Mise sets
+Keep the task scripts executable and run them through mise. You can omit
+this repository's `mise.toml` when copying just the PostgreSQL tasks. Mise sets
 `MISE_PROJECT_ROOT` to the project directory, so tasks at any depth can load
 the same libraries. The `:?` stops the script if the variable is unset or empty.
 
@@ -606,6 +623,32 @@ volumes by their keys in the top-level `volumes` section. The helper checks
 Compose labels, so it works even after `pg:stop`. Other services, their volumes,
 and the network stay in place.
 
+#### Adapting the tasks to another service
+
+Copy the tasks you need into a new directory such as `.mise/tasks/redis/`.
+Keep the shared libraries unchanged. Use this checklist to adapt the scripts
+and their `#MISE` descriptions to your Compose file.
+
+| What to change | PostgreSQL | Redis example |
+| --- | --- | --- |
+| Task namespace and command hints | `pg` | `redis` |
+| Compose service name | `postgres` | `cache` |
+| Container port passed to the helpers | `5432` | `6379` |
+| Host port override in Compose and `check_port` | `PG_PORT` | `REDIS_PORT` |
+| Volume key passed to `project_volumes` | `postgres` | `cache_data` |
+| Health check in Compose | `pg_isready` | `redis-cli ping` |
+| Interactive client inside the container | `psql` | `redis-cli` |
+
+For a mapping like `127.0.0.1:26379:6379`, use `configured_ports cache:6379`.
+The helper reads the host port from Compose. Remove the pgAdmin references
+for a single service and replace the PostgreSQL connection details in `status`.
+The `start` task runs `.mise/tasks/pg/status` directly, so update that path
+to `.mise/tasks/redis/status` too.
+
+Before running `clean`, check the confirmation text, the service names passed
+to `docker compose rm` and the volume keys passed to `project_volumes`.
+Only include volumes dedicated to the service you intend to remove.
+
 ## Spring Boot Application
 
 The sample Spring Boot application demonstrates how to use the Docker Compose setup with
@@ -632,7 +675,7 @@ For example, [`GET /quotes/4`](http://localhost:8080/quotes/4) returns this seed
 
 ### Docker Compose Support
 
-Spring Boot 3.1 introduced built-in Docker Compose support via the `spring-boot-docker-compose`
+Spring Boot provides built-in Docker Compose support via the `spring-boot-docker-compose`
 dependency. When you run `./mvnw spring-boot:run`, Spring Boot automatically:
 
 1. Detects the `compose.yaml` in the project directory
@@ -704,7 +747,7 @@ You can find the DDL in the file `src/main/resources/db/migration/V1__create_quo
 With Docker running, use `./mvnw test` to run the integration test or
 `./mvnw clean verify` for a clean build including the test. You can leave the Compose
 services stopped. [Testcontainers](https://www.testcontainers.org/) starts a separate
-`postgres:19` container. Flyway creates the schema and seeds the five quotes that the
+PostgreSQL container. Flyway creates the schema and seeds the five quotes that the
 test checks.
 
 #### Evolution of Testcontainers Support in Spring Boot

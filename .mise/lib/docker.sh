@@ -113,13 +113,42 @@ EOF
 # Print a JSON array of published TCP mappings from the resolved Compose file.
 # This works before containers exist. Supply the same environment overrides as
 # at startup. Each entry includes published (host port) and optional host_ip.
+# Fail before scanning running containers if a requested mapping is missing or
+# two mappings claim the same host address and port. Stopping a container
+# cannot resolve either configuration error.
 configured_ports() {
     docker compose config --format json | jq -ce '
-        .services as $services | [
-            $ARGS.positional[] | split(":") as [$service, $target] |
-            $services[$service].ports[] |
-            select(.target == ($target | tonumber) and .protocol == "tcp" and .published != null)
-        ]
+        def fail($message): $message + "\n" | halt_error(1);
+
+        def mappings($request):
+            ($request | split(":")) as [$service, $target] |
+            [.services[$service].ports[]? |
+                select((.target | tostring) == $target and .protocol == "tcp" and .published != null)
+            ] |
+            if length == 0 then
+                fail("No published TCP mapping for \($request). Check the service name and container port.")
+            else .[] + {request: $request} end;
+
+        # An omitted address covers all interfaces. Explicit wildcards cover
+        # only addresses in their own IP family.
+        def overlaps($a; $b):
+            $a == null or $b == null or $a == $b or
+            (($a | contains(":")) == ($b | contains(":")) and
+                ([$a, $b] | any(. == "0.0.0.0" or . == "::")));
+
+        # Compare each binding with the ones already checked. Repeating
+        # the same request is harmless. Drop the diagnostic labels at the end.
+        [$ARGS.positional[] as $request | mappings($request)] |
+        reduce .[] as $port ([];
+            (first(.[] | select(
+                .published == $port.published and overlaps(.host_ip; $port.host_ip)
+            )) // null) as $other |
+            if $other == $port then .
+            elif $other then
+                fail("Port conflict between \($other.request) and \($port.request) " +
+                     "on TCP host port \($port.published). Choose different host ports.")
+            else . + [$port] end
+        ) | map(del(.request))
     ' --args "$@"
 }
 
