@@ -4,6 +4,7 @@
 #MISE tools={jq="latest"}
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
 # Read the requested ports even if Compose hasn't created the containers yet.
 ports=$(docker compose config --format json | jq -er '
@@ -12,7 +13,7 @@ ports=$(docker compose config --format json | jq -er '
         (.pgadmin.ports[]  | select(.target == 80))
     ] | map(select(.protocol == "tcp" and .published != null))
 ')
-ours=$(docker compose ps --all --quiet --no-trunc postgres pgadmin)
+ours=$(container_id --all postgres pgadmin)
 
 # Only inspect published ports. Match TCP bindings on the same address or all interfaces.
 conflicts() {

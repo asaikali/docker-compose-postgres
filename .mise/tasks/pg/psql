@@ -4,8 +4,9 @@
 #USAGE arg "[args]..." help="Pass arguments to psql after -- (e.g. mise pg:psql -- -d demo2)"
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
-container=$(docker compose ps --quiet --status running postgres)
+container=$(container_id postgres)
 if [ -z "$container" ]; then
     die "PostgreSQL is not running. Start it with 'mise pg:start'."
 fi

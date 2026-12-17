@@ -2,18 +2,10 @@
 #MISE description="Show service health and connection details"
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
 heading "Service status"
-docker compose ps --all --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' postgres pgadmin
-
-ready_port() {
-    [ "$(docker compose ps --status running --format '{{.Health}}' "$1")" = healthy ] || return 1
-    binding=$(docker compose port "$1" "$2" 2>/dev/null) || return 1
-    case "${binding##*:}" in
-        [1-9]*) printf '%s\n' "${binding##*:}" ;;
-        *) return 1 ;;
-    esac
-}
+show_status postgres pgadmin
 
 printf '\n'
 heading "Connection info"

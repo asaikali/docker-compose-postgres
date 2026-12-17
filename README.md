@@ -561,31 +561,37 @@ pgAdmin needs the following files.
 ```text
 compose.yaml
 .mise/
+  lib/docker.sh
   lib/terminal.sh
   tasks/pg/
 ```
 
 Keep the task scripts executable and run them through mise. Mise sets
-`MISE_PROJECT_ROOT` to the project directory, so every task can load
-[`terminal.sh`](.mise/lib/terminal.sh) with the same path, regardless of how
-deeply the task is nested. The `:?` stops the script if the variable is unset
-or empty.
+`MISE_PROJECT_ROOT` to the project directory, so tasks at any depth can load
+the same libraries. The `:?` stops the script if the variable is unset or empty.
 
 Use the POSIX shell's `.` command to load the helpers in the current shell.
+For example, this task shows the service status and opens pgAdmin when ready.
 
 ```sh
 #!/bin/sh
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
-set_terminal_title "api"
-info "Starting the API..."
-exec ./mvnw spring-boot:run
+show_status postgres pgadmin
+port=$(ready_port pgadmin 80) || die "pgAdmin is not ready."
+open_browser "http://localhost:$port"
 ```
 
-The library handles terminal titles, coloured messages, confirmation prompts
-and opening URLs. Set `NO_COLOR=1` to disable colours. Redirected output
-automatically uses plain text.
+[`terminal.sh`](.mise/lib/terminal.sh) handles terminal titles, coloured messages,
+confirmation prompts and opening URLs. Set `NO_COLOR=1` to disable colours.
+Redirected output automatically uses plain text.
+
+[`docker.sh`](.mise/lib/docker.sh) provides read-only Compose helpers. Pass the
+service name from your Compose file and the port **inside** the container.
+`published_port` returns the current host port. Use `ready_port` when the
+service must also pass its health check.
 
 Keep the service and volume keys `postgres` and `pgadmin` and include both
 health checks so `pg:start` and `pg:status` can detect readiness.

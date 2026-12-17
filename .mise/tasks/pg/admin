@@ -2,8 +2,9 @@
 #MISE description="Open pgAdmin in your browser"
 set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
-health=$(docker compose ps --status running --format '{{.Health}}' pgadmin)
+health=$(service_health pgadmin)
 case "$health" in
     healthy) ;;
     starting) die "pgAdmin is still starting. Retry 'mise pg:admin' in a few seconds." ;;
@@ -11,9 +12,5 @@ case "$health" in
     *) die "pgAdmin is unavailable. Run 'mise pg:start' to start the services." ;;
 esac
 
-binding=$(docker compose port pgadmin 80) || binding=
-port=${binding##*:}
-case "$port" in
-    ''|0|*[!0-9]*) die "No published pgAdmin port found. Check 'mise pg:status'." ;;
-esac
+port=$(published_port pgadmin 80) || die "No published pgAdmin port found. Check 'mise pg:status'."
 open_browser "http://localhost:$port"
