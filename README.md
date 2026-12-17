@@ -385,6 +385,34 @@ to give only the owner read and write access.
 Finally, `/entrypoint.sh` imports the server definition and starts pgAdmin.
 When you open the server in pgAdmin, the PostgreSQL client reads the password file.
 
+## Using mise
+
+Use the [mise tasks](.mise/tasks/pg) to manage just `postgres` and `pgadmin`
+when your Compose project includes other services.
+
+The tasks require a POSIX shell (`sh`) and Docker Compose. On Windows, run them
+inside WSL with Docker Desktop integration enabled. `pg:open` uses `wslview` or
+`explorer.exe` to open the Windows browser, falling back to `xdg-open`.
+
+| Command | Effect |
+| --- | --- |
+| `mise run pg:start` | Starts both services in the background without starting dependencies. |
+| `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
+| `mise run pg:psql` | Opens the container's `psql` client on `demo1` as `postgres`. |
+| `mise run pg:open` | Opens [pgAdmin](http://localhost:15433) in your default browser. Set `PGADMIN_PORT` if you use a custom port. |
+| `mise run pg:stop` | Stops both services and keeps their containers and data. |
+| `mise run pg:clean` | Removes both containers and **deletes the PostgreSQL data and pgAdmin settings**. |
+
+With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
+The task uses the container's `POSTGRES_USER` and `POSTGRES_DB` as defaults.
+Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
+Type `\q` to exit.
+
+To reuse the tasks, copy `.mise/tasks/pg/` alongside `compose.yaml` and keep the
+scripts executable. Keep the service and volume keys `postgres` and `pgadmin`.
+Cleanup uses `docker compose volumes` to find the current project's volumes and
+checks their Compose labels. Other services, their volumes, and the network stay in place.
+
 ## Using the pg Script
 
 The [`pg`](pg) Bash script manages PostgreSQL and pgAdmin through Docker Compose.
@@ -503,7 +531,8 @@ The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgr
 uses these environment variables to initialize an empty data directory. Changing them
 later leaves existing roles, passwords, and databases unchanged. Update the database
 itself to match any new settings. Keep the username in `pgadmin_servers`, the
-credentials in the pgAdmin entrypoint, and the `DB_*` values in `pg` in sync as well.
+credentials in the pgAdmin entrypoint, and the `DB_*` values in `pg` and
+[`pg:status`](.mise/tasks/pg/status) in sync as well.
 
 The pgadmin service has a different label to opt out of this auto-configuration:
 

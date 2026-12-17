@@ -1,0 +1,28 @@
+#!/bin/sh
+#MISE description="Show PostgreSQL and pgAdmin status and connection details"
+set -eu
+
+PG_PORT=${PG_PORT:-15432}
+PGADMIN_PORT=${PGADMIN_PORT:-15433}
+DB_USER=postgres
+DB_PASSWORD=password
+DB_NAME=demo1
+
+printf '\033[0;34m== Container Status\033[0m\n'
+docker compose ps postgres pgadmin
+running=$(docker compose ps --services --filter status=running postgres pgadmin)
+
+printf '\033[0;33m-- Connection Info\033[0m\n'
+if printf '%s\n' "$running" | grep -qx postgres; then
+    printf '\033[0;32m✓ \033[1m%-8s\033[0m: localhost:%s  user=%s  db=%s\n' PG "$PG_PORT" "$DB_USER" "$DB_NAME"
+    printf '  %-8s: jdbc:postgresql://localhost:%s/%s\n' JDBC "$PG_PORT" "$DB_NAME"
+    printf '  %-8s: PGPASSWORD=%s psql -h localhost -p %s -U %s -d %s\n' PSQL "$DB_PASSWORD" "$PG_PORT" "$DB_USER" "$DB_NAME"
+else
+    printf '\033[0;33m! PostgreSQL not running\033[0m\n'
+fi
+
+if printf '%s\n' "$running" | grep -qx pgadmin; then
+    printf '\033[0;32m✓ \033[1m%-8s\033[0m: http://localhost:%s\n' pgAdmin "$PGADMIN_PORT"
+else
+    printf '\033[0;33m! pgAdmin not running\033[0m\n'
+fi

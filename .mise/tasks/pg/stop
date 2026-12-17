@@ -1,0 +1,3 @@
+#!/bin/sh
+#MISE description="Stop PostgreSQL and pgAdmin without removing data"
+exec docker compose stop postgres pgadmin

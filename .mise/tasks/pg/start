@@ -1,0 +1,3 @@
+#!/bin/sh
+#MISE description="Start PostgreSQL and pgAdmin in the background"
+exec docker compose up -d --no-deps postgres pgadmin

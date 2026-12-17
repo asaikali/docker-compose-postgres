@@ -1,0 +1,4 @@
+*.sh text eol=lf
+/pg text eol=lf
+/mvnw text eol=lf
+/.mise/tasks/pg/* text eol=lf

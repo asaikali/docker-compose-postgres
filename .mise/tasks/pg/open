@@ -1,0 +1,20 @@
+#!/bin/sh
+#MISE description="Open pgAdmin in the default browser"
+set -eu
+
+url="http://localhost:${PGADMIN_PORT:-15433}"
+case "$(uname -s)" in
+    Darwin) exec open "$url" ;;
+    MINGW*|MSYS*|CYGWIN*) exec explorer.exe "$url" ;;
+    Linux)
+        if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || uname -r | grep -qi microsoft; then
+            if command -v wslview >/dev/null 2>&1; then
+                exec wslview "$url"
+            fi
+            if command -v explorer.exe >/dev/null 2>&1; then
+                exec explorer.exe "$url"
+            fi
+        fi
+        ;;
+esac
+exec xdg-open "$url"

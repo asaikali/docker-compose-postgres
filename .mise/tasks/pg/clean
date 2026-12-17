@@ -1,0 +1,14 @@
+#!/bin/sh
+#MISE description="Remove PostgreSQL and pgAdmin containers and delete their data"
+set -eu
+
+# Compose's service filter skips stopped containers. Check the project's
+# volume labels so clean also works after pg:stop, regardless of project name.
+volumes=$(docker compose volumes --quiet)
+docker compose rm --stop --force --volumes postgres pgadmin
+for volume in $volumes; do
+    key=$(docker volume inspect --format '{{index .Labels "com.docker.compose.volume"}}' "$volume")
+    case "$key" in
+        postgres|pgadmin) docker volume rm "$volume" ;;
+    esac
+done
