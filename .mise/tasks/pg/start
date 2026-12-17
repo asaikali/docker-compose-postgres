@@ -1,3 +1,46 @@
 #!/bin/sh
-#MISE description="Start PostgreSQL and pgAdmin in the background"
-exec docker compose up -d --no-deps postgres pgadmin
+#MISE description="Start PostgreSQL and pgAdmin and show connection details"
+set -eu
+
+check_port() {
+    service=$1
+    target=$2
+    variable=$3
+
+    # Compose can return :0 for a running container without a published port.
+    binding=$(docker compose port "$service" "$target" 2>/dev/null) || binding=
+    case "${binding##*:}" in
+        [1-9]*) return 0 ;;
+    esac
+
+    # The container retains the requested host port even when binding failed.
+    id=$(docker compose ps -aq "$service" 2>/dev/null) || return 1
+    [ -n "$id" ] || return 1
+    port=$(docker inspect --format \
+        "{{range index .HostConfig.PortBindings \"$target/tcp\"}}{{.HostPort}}{{end}}" "$id") || return 1
+    if [ -z "$port" ]; then
+        echo "$service has no published port for $target/tcp. Check the Compose port mapping."
+        return 1
+    fi
+
+    owner=$(docker ps --format '{{.Names}} {{.Ports}}' |
+        awk -v port="$port" 'index($0, ":" port "->") {print $1}')
+    if [ -n "$owner" ]; then
+        echo "$service cannot publish port $port. Docker container $owner is using it."
+    elif command -v lsof >/dev/null && lsof -nP -iTCP:"$port" -sTCP:LISTEN; then
+        echo "$service cannot publish port $port. A local process is listening on it."
+    else
+        echo "$service has no active mapping for port $port. Check 'mise run pg:logs'."
+        return 1
+    fi
+    echo "Set $variable to a free port and retry 'mise run pg:start'."
+    return 1
+}
+
+result=0
+docker compose up -d --no-deps postgres pgadmin || result=1
+check_port postgres 5432 PG_PORT >&2 || result=1
+check_port pgadmin 80 PGADMIN_PORT >&2 || result=1
+[ "$result" -eq 0 ] || exit "$result"
+
+exec "$(dirname "$0")/status"

@@ -396,7 +396,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 
 | Command | Effect |
 | --- | --- |
-| `mise run pg:start` | Starts both services in the background without starting dependencies. |
+| `mise run pg:start` | Starts both services in the background without starting dependencies, then shows connection details. |
 | `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
 | `mise run pg:logs` | Follows PostgreSQL and pgAdmin logs. Press Ctrl+C to stop following and leave both services running. |
 | `mise run pg:psql` | Opens the container's `psql` client using the configured database and user. |
@@ -411,14 +411,17 @@ need to supply the overrides at startup.
 
 ```bash
 PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
-mise run pg:status
 mise run pg:admin
 ```
+
+If a port is busy, `pg:start` identifies the Docker container using it or checks
+for a local listener with `lsof` when available. It leaves other services running.
+Choose a free port and retry with `PG_PORT` or `PGADMIN_PORT`.
 
 Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 `POSTGRES_DB` from the running PostgreSQL container. Set these values under
 `services.postgres.environment` in `compose.yaml`. The `psql` command printed by
-`pg:status` includes the password, so avoid sharing its output.
+`pg:start` and `pg:status` includes the password, so avoid sharing their output.
 
 With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
 Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
