@@ -459,7 +459,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | `mise pg:fix` | Find port conflicts and offer to stop conflicting containers. |
 | `mise pg:logs` | Follow PostgreSQL and pgAdmin logs. Press Ctrl+C to exit and leave the services running. |
 | `mise pg:psql` | Run `psql` inside the PostgreSQL container. |
-| `mise pg:admin` | Open pgAdmin in your default browser. |
+| `mise pg:admin` | Open pgAdmin in your default browser if it's healthy. |
 | `mise pg:stop` | Stop PostgreSQL and pgAdmin without deleting data. |
 | `mise pg:clean` | Ask before removing the containers and **deleting PostgreSQL data and pgAdmin settings**. |
 
@@ -471,6 +471,10 @@ run `mise pg:status` to check each service and `mise pg:logs` to investigate.
 `pg:status` reports the current state without waiting. It shows the JDBC URL and
 `psql` command when PostgreSQL is healthy and the browser URL when pgAdmin is
 healthy. A successful `pg:start` prints the same details.
+
+`pg:admin` checks pgAdmin's health and published port before opening your
+browser. If pgAdmin is still starting, the task exits immediately and asks
+you to retry in a few seconds.
 
 [`compose.yaml`](compose.yaml) defines both host ports. To override them, set
 `PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and

@@ -2,11 +2,28 @@
 #MISE description="Open pgAdmin in your browser"
 set -eu
 
-if ! binding=$(docker compose port pgadmin 80) || [ -z "$binding" ]; then
-    echo "No published pgAdmin port found. Start the services with 'mise pg:start'." >&2
-    exit 1
-fi
-url="http://localhost:${binding##*:}"
+health=$(docker compose ps --status running --format '{{.Health}}' pgadmin)
+case "$health" in
+    healthy) ;;
+    starting)
+        echo "pgAdmin is still starting. Retry 'mise pg:admin' in a few seconds." >&2
+        exit 1 ;;
+    unhealthy)
+        echo "pgAdmin is unhealthy. Check 'mise pg:logs'." >&2
+        exit 1 ;;
+    *)
+        echo "pgAdmin is unavailable. Run 'mise pg:start' to start the services." >&2
+        exit 1 ;;
+esac
+
+binding=$(docker compose port pgadmin 80) || binding=
+port=${binding##*:}
+case "$port" in
+    ''|0|*[!0-9]*)
+        echo "No published pgAdmin port found. Check 'mise pg:status'." >&2
+        exit 1 ;;
+esac
+url="http://localhost:$port"
 case "$(uname -s)" in
     Darwin) exec open "$url" ;;
     MINGW*|MSYS*|CYGWIN*) exec explorer.exe "$url" ;;
