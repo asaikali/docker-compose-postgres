@@ -1,2 +1,3 @@
 [tools]
-java = "temurin-25"
+java = "temurin-25" # Allow any Eclipse Temurin JDK 25 release (e.g., 25.0.4).
+jq = "latest"       # Use the newest jq installed by mise, or install the latest if missing.

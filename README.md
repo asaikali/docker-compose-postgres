@@ -6,7 +6,7 @@
 
 You need Docker with Compose 2.23.1 or later. The optional Spring Boot 4.2.0 sample
 and its tests require JDK 25. Run `mise install` in the repository root to install
-the Temurin JDK specified in [`mise.toml`](mise.toml). The Maven Wrapper downloads
+the Temurin JDK and `jq` specified in [`mise.toml`](mise.toml). The Maven Wrapper downloads
 Maven 3.10.3 for you.
 
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
