@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Start PostgreSQL and pgAdmin and show connection details"
+#MISE description="Start both services and show connection details"
 set -eu
 
 check_port() {
@@ -27,7 +27,7 @@ check_port() {
         awk -v port="$port" 'index($0, ":" port "->") {print $1}')
     if [ -n "$owner" ]; then
         echo "$service cannot publish port $port. Docker container $owner is using it."
-        echo "Run 'mise run pg:fix' to review conflicts and choose which containers to stop."
+        echo "Run 'mise run pg:fix-ports' to review conflicts and choose which containers to stop."
     elif command -v lsof >/dev/null && lsof -nP -iTCP:"$port" -sTCP:LISTEN; then
         echo "$service cannot publish port $port. A local process is listening on it."
     else

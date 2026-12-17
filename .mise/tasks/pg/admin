@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Open pgAdmin in the default browser"
+#MISE description="Open pgAdmin in your browser"
 set -eu
 
 if ! binding=$(docker compose port pgadmin 80) || [ -z "$binding" ]; then

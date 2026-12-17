@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Show PostgreSQL and pgAdmin status and connection details"
+#MISE description="Show container status and connection details"
 set -eu
 
 BLUE=$(printf '\033[0;34m')

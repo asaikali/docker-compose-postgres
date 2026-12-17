@@ -401,19 +401,22 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 
 | Command | Effect |
 | --- | --- |
-| `mise run pg:start` | Starts both services in the background without starting dependencies, then shows connection details. |
-| `mise run pg:status` | Shows container status, PostgreSQL connection details, the JDBC URL, a `psql` command, and the pgAdmin URL. |
-| `mise run pg:fix` | Finds Docker port conflicts and asks before stopping each conflicting container. |
-| `mise run pg:logs` | Follows PostgreSQL and pgAdmin logs. Press Ctrl+C to stop following and leave both services running. |
-| `mise run pg:psql` | Opens the container's `psql` client using the configured database and user. |
-| `mise run pg:admin` | Opens the running pgAdmin service in your default browser. |
-| `mise run pg:stop` | Stops both services and keeps their containers and data. |
-| `mise run pg:clean` | Removes both containers and **deletes the PostgreSQL data and pgAdmin settings**. |
+| `mise run pg:start` | Start both services in the background and show connection details. |
+| `mise run pg:status` | Show container status and connection details. |
+| `mise run pg:fix-ports` | Find Docker port conflicts and ask before stopping each container. |
+| `mise run pg:logs` | Follow both logs. Press Ctrl+C to exit and leave the services running. |
+| `mise run pg:psql` | Run `psql` inside the PostgreSQL container. |
+| `mise run pg:admin` | Open pgAdmin in your default browser. |
+| `mise run pg:stop` | Stop both services and keep their containers and data. |
+| `mise run pg:clean` | **Delete PostgreSQL data and pgAdmin settings** and remove both containers. |
+
+`pg:start` skips dependencies. Both `pg:start` and `pg:status` show the JDBC URL,
+a `psql` command, and the pgAdmin URL.
 
 [`compose.yaml`](compose.yaml) defines both host ports. To override them, set
 `PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and
-`pg:admin` tasks read the live mappings with `docker compose port`, so you only
-need to supply the overrides at startup.
+`pg:admin` tasks read the live mappings with `docker compose port`, so you can
+omit the overrides when running those tasks.
 
 ```bash
 PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
@@ -421,10 +424,10 @@ mise run pg:admin
 ```
 
 If a port is busy, `pg:start` leaves other services running. Choose a free port
-or run `mise run pg:fix` with the same port overrides you used for startup.
+or run `mise run pg:fix-ports` with the same port overrides you used for startup.
 Mise supplies `jq` for this task to read the resolved Compose configuration.
 
-`pg:fix` shows each conflicting container and its ports. Type `y` or `yes` to
+`pg:fix-ports` shows each conflicting container and its ports. Type `y` or `yes` to
 stop only that container. Press Enter to skip it. Without an interactive terminal,
 the task only reports conflicts. It skips this project's `postgres` and `pgadmin`
 containers and leaves host processes alone. After resolving conflicts, run

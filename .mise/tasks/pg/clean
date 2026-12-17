@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Remove PostgreSQL and pgAdmin containers and delete their data"
+#MISE description="Delete both containers and all their data"
 set -eu
 
 # Compose's service filter skips stopped containers. Check the project's

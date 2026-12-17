@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Find port conflicts and ask before stopping each container"
+#MISE description="Find port conflicts and ask before stopping containers"
 #MISE raw=true
 #MISE tools={jq="latest"}
 set -eu
