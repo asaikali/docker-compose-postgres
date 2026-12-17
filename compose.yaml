@@ -17,7 +17,7 @@ services:
       POSTGRES_PASSWORD: "password"
       POSTGRES_DB: "demo1"
     ports:
-      - "127.0.0.1:${PG_PORT:-15432}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
       - postgres:/var/lib/postgresql
     configs:
@@ -53,7 +53,7 @@ services:
       # access logs to keep pg:logs readable and avoid filling the pgAdmin volume.
       GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
-      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+      - "127.0.0.1:${PGADMIN_HOST_PORT:-15433}:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
     configs:

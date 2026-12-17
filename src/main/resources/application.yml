@@ -5,8 +5,8 @@ spring:
   # org.springframework.boot.service-connection: postgres which tells Spring Boot
   # to read the container's mapped port, credentials, and database name
   # (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB) and configure the datasource
-  # automatically. This means changing PG_PORT or credentials in compose.yaml
-  # works without touching this file.
+  # automatically. You can change POSTGRES_HOST_PORT or the database credentials
+  # without editing this file.
   #
   # datasource:
   #   url: "jdbc:postgresql://127.0.0.1:15432/demo1"

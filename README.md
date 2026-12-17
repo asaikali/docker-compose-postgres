@@ -85,7 +85,7 @@ services:
       POSTGRES_PASSWORD: "password"
       POSTGRES_DB: "demo1"
     ports:
-      - "127.0.0.1:${PG_PORT:-15432}:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     volumes:
       - postgres:/var/lib/postgresql
     configs:
@@ -154,15 +154,16 @@ PostgreSQL initializes an empty data directory.
 
 Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
 workstation can connect through the published port. Using `15432` avoids conflicts
-with a local PostgreSQL installation on `5432`. Set `PG_PORT` to change the host port.
+with a local PostgreSQL installation on `5432`. Set `POSTGRES_HOST_PORT` to
+change the host port.
 
 ```yaml
 ports:
-  - "127.0.0.1:${PG_PORT:-15432}:5432"
+  - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
 ```
 
 Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
-Set `PGADMIN_PORT` to change the host port while keeping the loopback binding.
+Set `PGADMIN_HOST_PORT` to change the host port while keeping the loopback binding.
 pgAdmin connects directly to `postgres:5432` over the Compose network.
 
 #### Creating Databases
@@ -270,7 +271,7 @@ services:
       PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
       GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
-      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
+      - "127.0.0.1:${PGADMIN_HOST_PORT:-15433}:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
     configs:
@@ -507,12 +508,12 @@ browser. If pgAdmin is still starting, the task exits immediately and asks
 you to retry in a few seconds.
 
 [`compose.yaml`](compose.yaml) defines both host ports. To override them, set
-`PG_PORT` and `PGADMIN_PORT` when starting the services. The `pg:status` and
-`pg:admin` tasks read the live mappings with `docker compose port`, so you can
-omit the overrides when running those tasks.
+`POSTGRES_HOST_PORT` and `PGADMIN_HOST_PORT` when starting the services.
+The `pg:status` and `pg:admin` tasks read the live mappings with
+`docker compose port`, so you can omit the overrides when running those tasks.
 
 ```bash
-PG_PORT=25434 PGADMIN_PORT=25435 mise pg:start
+POSTGRES_HOST_PORT=25434 PGADMIN_HOST_PORT=25435 mise pg:start
 mise pg:admin
 ```
 
@@ -533,14 +534,15 @@ the PostgreSQL client's options.
 
 ### Resolving port conflicts
 
-If a port is busy, run `mise pg:fix` with the same `PG_PORT` and
-`PGADMIN_PORT` overrides you used for startup. The task uses `jq` supplied by
+If a port is busy, run `mise pg:fix` with the same `POSTGRES_HOST_PORT` and
+`PGADMIN_HOST_PORT` overrides you used for startup. The task uses `jq` supplied by
 mise to read the requested ports from the resolved Compose configuration.
 
 The task checks the configuration first. If PostgreSQL and pgAdmin request
 the same TCP port on overlapping host addresses, choose different values for
-`PG_PORT` and `PGADMIN_PORT`. If a mapping is missing, check the service name
-and container port in [`pg:fix`](.mise/tasks/pg/fix) against `compose.yaml`.
+`POSTGRES_HOST_PORT` and `PGADMIN_HOST_PORT`. If a mapping is missing, check
+the service name and container port in [`pg:fix`](.mise/tasks/pg/fix) against
+`compose.yaml`.
 Either error stops the scan before the task offers to stop any containers.
 
 - **Docker containers** — The task shows each conflicting container and its
@@ -634,7 +636,7 @@ and their `#MISE` descriptions to your Compose file.
 | Task namespace and command hints | `pg` | `redis` |
 | Compose service name | `postgres` | `cache` |
 | Container port passed to the helpers | `5432` | `6379` |
-| Host port override in Compose and `check_port` | `PG_PORT` | `REDIS_PORT` |
+| Host port override in Compose and `check_port` | `POSTGRES_HOST_PORT` | `REDIS_PORT` |
 | Volume key passed to `project_volumes` | `postgres` | `cache_data` |
 | Health check in Compose | `pg_isready` | `redis-cli ping` |
 | Interactive client inside the container | `psql` | `redis-cli` |
@@ -696,10 +698,10 @@ services:
 ```
 
 This label tells Spring Boot that this container provides a PostgreSQL service connection.
-Spring Boot reads the container's mapped port (which may vary if `PG_PORT` is customized)
-and the `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` environment variables to
-configure the datasource automatically. Changing the host port requires no edits
-to `application.yml`.
+Spring Boot reads the container's mapped port and the `POSTGRES_USER`,
+`POSTGRES_PASSWORD`, and `POSTGRES_DB` environment variables to configure the
+datasource automatically. Changing `POSTGRES_HOST_PORT` requires no edits to
+`application.yml`.
 
 The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
 uses these environment variables to initialize an empty data directory. Changing them
