@@ -1,0 +1,3 @@
+#!/bin/sh
+#MISE description="Test and package the Spring Boot demo API"
+exec ./mvnw verify

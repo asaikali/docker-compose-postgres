@@ -1,3 +1,4 @@
 *.sh text eol=lf
 /mvnw text eol=lf
+/.mise/tasks/api/* text eol=lf
 /.mise/tasks/pg/* text eol=lf

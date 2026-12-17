@@ -1,0 +1,4 @@
+#!/bin/sh
+#MISE description="Run the Spring Boot demo API in the foreground"
+#MISE raw=true
+exec ./mvnw spring-boot:run

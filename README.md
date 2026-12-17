@@ -20,8 +20,8 @@ Keep pgAdmin local because it provides administrator access to PostgreSQL withou
 4. When you're done, stop the application and run `docker compose down` to remove the
    containers while keeping both data volumes.
 
-The [optional mise tasks](#using-mise) provide shortcuts for viewing logs, opening
-pgAdmin, and running `psql` inside the PostgreSQL container.
+The [optional mise tasks](#using-mise) manage PostgreSQL and pgAdmin and let you
+build and run the demo API.
 
 Check out my blog [adibsaikali.com](https://adibsaikali.com) for a nice directory of other samples
 and technical posts. Full details of how the sample works below.
@@ -444,6 +444,26 @@ Finally, `/entrypoint.sh` imports the server definition and starts pgAdmin.
 When you open the server in pgAdmin, the PostgreSQL client reads the password file.
 
 ## Using mise
+
+### Demo API
+
+The [API tasks](.mise/tasks/api) use the project's Maven Wrapper and JDK 25.
+Run `mise install` to install the JDK. Docker must be running for startup and
+the integration test.
+
+| Command | Maven Wrapper goals | Effect |
+| --- | --- | --- |
+| `mise api:start` | `spring-boot:run` | Run the [demo API](http://localhost:8080/) in the foreground. Press Ctrl+C to stop. |
+| `mise api:build` | `verify` | Run the tests and package the executable JAR in `target/`. |
+| `mise api:clean` | `clean` | Remove Maven build output from `target/`. |
+
+You can run `mise api:start` directly from a clean checkout. The terminal
+shows the application logs until you press Ctrl+C. Spring Boot
+[manages the Compose services](#docker-compose-support) unless you started
+them separately. To keep PostgreSQL and pgAdmin running after the API stops,
+run `mise pg:start` first.
+
+### PostgreSQL and pgAdmin
 
 Use the [mise tasks](.mise/tasks/pg) to manage just `postgres` and `pgadmin`
 when your Compose project includes other services.

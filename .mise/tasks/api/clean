@@ -1,0 +1,3 @@
+#!/bin/sh
+#MISE description="Remove Maven build output for the demo API"
+exec ./mvnw clean
