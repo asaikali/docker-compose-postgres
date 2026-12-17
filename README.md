@@ -403,7 +403,7 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 | --- | --- |
 | `mise run pg:start` | Start both services in the background and show connection details. |
 | `mise run pg:status` | Show container status and connection details. |
-| `mise run pg:fix-ports` | Find Docker port conflicts and ask before stopping each container. |
+| `mise run pg:fix` | Identify Docker containers and local processes using the requested ports. |
 | `mise run pg:logs` | Follow both logs. Press Ctrl+C to exit and leave the services running. |
 | `mise run pg:psql` | Run `psql` inside the PostgreSQL container. |
 | `mise run pg:admin` | Open pgAdmin in your default browser. |
@@ -423,16 +423,6 @@ PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
 mise run pg:admin
 ```
 
-If a port is busy, `pg:start` leaves other services running. Choose a free port
-or run `mise run pg:fix-ports` with the same port overrides you used for startup.
-Mise supplies `jq` for this task to read the resolved Compose configuration.
-
-`pg:fix-ports` shows each conflicting container and its ports. Type `y` or `yes` to
-stop only that container. Press Enter to skip it. Without an interactive terminal,
-the task only reports conflicts. It skips this project's `postgres` and `pgadmin`
-containers and leaves host processes alone. After resolving conflicts, run
-`mise run pg:start` again.
-
 Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 `POSTGRES_DB` from the running PostgreSQL container. Set these values under
 `services.postgres.environment` in `compose.yaml`. The `psql` command printed by
@@ -441,6 +431,23 @@ Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
 Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
 Type `\q` to exit.
+
+### Resolving port conflicts
+
+If a port is busy, run `mise run pg:fix` with the same `PG_PORT` and
+`PGADMIN_PORT` overrides you used for startup. The task uses `jq` supplied by
+mise to read the requested ports from the resolved Compose configuration.
+
+- **Docker containers** — The task shows each conflicting container and its
+  ports. Type `y` or `yes` to stop that container, or press Enter to skip it.
+  It ignores this project's `postgres` and `pgadmin` containers.
+- **Local processes** — For ports Docker hasn't claimed, the task uses `lsof`
+  to show the command, PID, and user of each visible listener. It never offers
+  to stop local processes. If `lsof` is unavailable, the task warns you and
+  skips this check.
+
+Without an interactive terminal, the task only reports conflicts. After freeing
+the ports or choosing different ones, run `mise run pg:start` again.
 
 ### Cleaning up
 
