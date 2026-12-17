@@ -79,11 +79,13 @@ volumes:
     pgadmin:
 ```
 
-The above section defines
-two volumes. The postgres volume will be used by the container running postgres, this means
-that the state of the postgres database will survive restarts of the container. Similarly,
-the `pgadmin` volume will be used by the pgAdmin container to store its configuration
-settings across container restarts.
+The `postgres` volume stores the databases and the `pgadmin` volume stores
+pgAdmin settings. Both survive container removal with `docker compose down`.
+
+Compose mounts `postgres` at `/var/lib/postgresql`. The
+[PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md#pgdata)
+sets `PGDATA` to `/var/lib/postgresql/<major>/docker`, where `<major>` is
+the PostgreSQL major version.
 
 #### Inline Config Files
 
@@ -144,12 +146,11 @@ services:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "password"
       POSTGRES_DB: "demo1"
-      PGDATA: "/data/postgres"
     configs:
       - source: postgres_init
         target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
     volumes:
-      - postgres:/data/postgres
+      - postgres:/var/lib/postgresql
     ports:
       - "127.0.0.1:${PG_PORT:-15432}:5432"
     healthcheck:
@@ -195,9 +196,6 @@ until you've migrated that data.
 
 To configure the administrative user for the database we set the `POSTGRES_USER` and
 `POSTGRES_PASSWORD` environment variables.
-
-Postgres database files are stored in `/data/postgres`.
-This directory is mapped to postgres volume via the mapping `postgres:/data/postgres`.
 
 #### Shared Memory (`shm_size`)
 

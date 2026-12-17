@@ -43,12 +43,11 @@ services:
       POSTGRES_USER: "postgres"
       POSTGRES_PASSWORD: "password"
       POSTGRES_DB: "demo1"
-      PGDATA: "/data/postgres"
     configs:
       - source: postgres_init
         target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
     volumes:
-      - postgres:/data/postgres
+      - postgres:/var/lib/postgresql
     ports:
       - "127.0.0.1:${PG_PORT:-15432}:5432"
     healthcheck:
