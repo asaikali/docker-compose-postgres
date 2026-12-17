@@ -1,4 +1,10 @@
 #!/bin/sh
 #MISE description="Run the Spring Boot demo API in the foreground"
 #MISE raw=true
+
+# Set the terminal tab title without adding escape codes to redirected logs.
+if [ -t 1 ]; then
+    printf '\033]0;api\007'
+fi
+
 exec ./mvnw spring-boot:run
