@@ -1,3 +1,6 @@
 #!/bin/sh
 #MISE description="Remove Maven build output for the demo API"
+set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+
 exec ./mvnw clean

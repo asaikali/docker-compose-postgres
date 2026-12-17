@@ -1,6 +1,7 @@
 #!/bin/sh
 #MISE description="Start PostgreSQL and pgAdmin and wait until ready"
 set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
 
 check_port() {
     service=$1
@@ -19,34 +20,33 @@ check_port() {
     port=$(docker inspect --format \
         "{{range index .HostConfig.PortBindings \"$target/tcp\"}}{{.HostPort}}{{end}}" "$id") || return 1
     if [ -z "$port" ]; then
-        echo "$service has no published port for $target/tcp. Check the Compose port mapping."
+        error "$service has no published port for $target/tcp. Check the Compose port mapping."
         return 1
     fi
 
     owner=$(docker ps --format '{{.Names}} {{.Ports}}' |
         awk -v port="$port" 'index($0, ":" port "->") {print $1}')
     if [ -n "$owner" ]; then
-        echo "$service cannot publish port $port. Docker container $owner is using it."
-        echo "Run 'mise pg:fix' to review conflicts and choose which containers to stop."
+        error "$service cannot publish port $port. Docker container $owner is using it."
+        info "Run 'mise pg:fix' to review conflicts and choose which containers to stop."
     elif command -v lsof >/dev/null && lsof -nP -iTCP:"$port" -sTCP:LISTEN; then
-        echo "$service cannot publish port $port. A local process is listening on it."
+        error "$service cannot publish port $port. A local process is listening on it."
     else
-        echo "$service has no active mapping for port $port. Check 'mise pg:logs'."
+        error "$service has no active mapping for port $port. Check 'mise pg:logs'."
         return 1
     fi
-    echo "Set $variable to a free port and retry 'mise pg:start'."
+    info "Set $variable to a free port and retry 'mise pg:start'."
     return 1
 }
 
 timeout=60
-echo "Waiting up to $timeout seconds for PostgreSQL and pgAdmin to be ready..."
+info "Waiting up to $timeout seconds for PostgreSQL and pgAdmin to be ready..."
 result=0
 docker compose up -d --no-deps --wait --wait-timeout "$timeout" postgres pgadmin || result=1
 check_port postgres 5432 PG_PORT >&2 || result=1
 check_port pgadmin 80 PGADMIN_PORT >&2 || result=1
 if [ "$result" -ne 0 ]; then
-    echo "Startup failed. Check 'mise pg:status' and 'mise pg:logs'." >&2
-    exit 1
+    die "Startup failed. Check 'mise pg:status' and 'mise pg:logs'."
 fi
 
-exec "$(dirname "$0")/status"
+exec "${MISE_PROJECT_ROOT:?}/.mise/tasks/pg/status"

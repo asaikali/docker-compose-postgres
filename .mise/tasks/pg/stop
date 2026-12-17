@@ -1,3 +1,6 @@
 #!/bin/sh
 #MISE description="Stop PostgreSQL and pgAdmin without deleting data"
+set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+
 exec docker compose stop postgres pgadmin

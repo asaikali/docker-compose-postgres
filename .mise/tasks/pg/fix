@@ -3,6 +3,7 @@
 #MISE raw=true
 #MISE tools={jq="latest"}
 set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
 
 # Read the requested ports even if Compose hasn't created the containers yet.
 ports=$(docker compose config --format json | jq -er '
@@ -45,26 +46,25 @@ for id in $containers; do
     name=$(docker container inspect --format '{{.Name}}' "$id")
     name=${name#/}
     numbers=$(printf '%s\n' "$busy" | jq -r 'join(", ")')
-    printf 'Port conflict with Docker container %s on TCP %s.\n' "$name" "$numbers"
+    info "Port conflict with Docker container $name on TCP $numbers."
     if [ ! -t 0 ]; then
-        echo "Skipping $name. Confirmation requires an interactive terminal."
+        info "Skipping $name. Confirmation requires an interactive terminal."
         continue
     fi
 
-    printf 'Stop %s? [y/N] ' "$name"
-    IFS= read -r answer || exit 1
-    case "$answer" in
-        [yY]|[yY][eE][sS])
-            # A name can be reused while the prompt is open. Stop only the confirmed ID.
-            if [ "$(conflicts "$id")" = "$busy" ]; then
-                docker stop "$id" >/dev/null
-                echo "Stopped $name."
-            else
-                echo "Skipped $name because its port bindings changed."
-            fi
-            ;;
-        *) echo "Left $name running." ;;
-    esac
+    confirm "Stop $name?" || {
+        case $? in
+            1) info "Left $name running."; continue ;;
+            *) exit 1 ;;
+        esac
+    }
+    # A name can be reused while the prompt is open. Stop only the confirmed ID.
+    if [ "$(conflicts "$id")" = "$busy" ]; then
+        docker stop "$id" >/dev/null
+        success "Stopped $name."
+    else
+        warn "Skipped $name because its port bindings changed."
+    fi
 done
 
 # lsof's field format keeps command names intact and avoids parsing display columns.
@@ -86,17 +86,17 @@ local_listeners() {
 
 bindings=$(printf '%s\n' "$remaining" | jq -r '.[] | (.host_ip // "0.0.0.0") + ":" + .published')
 if [ -n "$bindings" ] && ! command -v lsof >/dev/null 2>&1; then
-    echo "Skipping local process checks because lsof is unavailable." >&2
+    warn "Skipping local process checks because lsof is unavailable."
     exit 0
 fi
 for binding in $bindings; do
     listeners=$(local_listeners "${binding%:*}" "${binding##*:}")
     if [ -n "$listeners" ]; then
         found=true
-        printf '%s\n' "$listeners"
+        info "$listeners"
     fi
 done
 
 if [ "$found" = false ]; then
-    echo "No port conflicts found."
+    success "No port conflicts found."
 fi

@@ -1,14 +1,9 @@
 #!/bin/sh
 #MISE description="Show service health and connection details"
 set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
 
-BLUE=$(printf '\033[0;34m')
-GREEN=$(printf '\033[0;32m')
-YELLOW=$(printf '\033[0;33m')
-BOLD=$(printf '\033[1m')
-RESET=$(printf '\033[0m')
-
-printf '%s\n' "${BLUE}Service status${RESET}"
+heading "Service status"
 docker compose ps --all --format 'table {{.Service}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}' postgres pgadmin
 
 ready_port() {
@@ -20,24 +15,25 @@ ready_port() {
     esac
 }
 
-printf '\n%s\n' "${YELLOW}Connection info${RESET}"
+printf '\n'
+heading "Connection info"
 if port=$(ready_port postgres 5432); then
     # Read the running container's settings and shell-quote the psql arguments with Bash's %q.
-    label="${GREEN}${BOLD}PostgreSQL${RESET}"
-    docker compose exec -T postgres bash -s -- "$port" "$label" <<'BASH'
+    details=$(docker compose exec -T postgres bash -s -- "$port" <<'BASH'
 port=$1
-label=$2
-printf '  %s  localhost:%s  user=%s  db=%s\n' "$label" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
+printf '  PostgreSQL  localhost:%s  user=%s  db=%s\n' "$port" "$POSTGRES_USER" "$POSTGRES_DB"
 printf '  JDBC        jdbc:postgresql://localhost:%s/%s\n' "$port" "$POSTGRES_DB"
 printf '  psql        PGPASSWORD=%q psql -h localhost -p %s -U %q -d %q\n' \
     "$POSTGRES_PASSWORD" "$port" "$POSTGRES_USER" "$POSTGRES_DB"
 BASH
+    )
+    success "$details"
 else
-    printf '  %s\n' "${YELLOW}PostgreSQL  not ready${RESET}"
+    info "  PostgreSQL  not ready"
 fi
 
 if port=$(ready_port pgadmin 80); then
-    printf '  %s     http://localhost:%s\n' "${GREEN}${BOLD}pgAdmin${RESET}" "$port"
+    success "  pgAdmin     http://localhost:$port"
 else
-    printf '  %s\n' "${YELLOW}pgAdmin     not ready${RESET}"
+    info "  pgAdmin     not ready"
 fi

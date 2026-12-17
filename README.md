@@ -554,9 +554,41 @@ mise pg:clean --force
 
 ### Reusing the tasks
 
-To reuse the tasks, copy `.mise/tasks/pg/` alongside `compose.yaml` and keep the
-scripts executable. Keep the service and volume keys `postgres` and `pgadmin`
-and include both health checks so `pg:start` and `pg:status` can detect readiness.
+Copy `.mise/lib/` and the task directories you need into the same relative
+locations in your project. For example, a project using only PostgreSQL and
+pgAdmin needs the following files.
+
+```text
+compose.yaml
+.mise/
+  lib/terminal.sh
+  tasks/pg/
+```
+
+Keep the task scripts executable and run them through mise. Mise sets
+`MISE_PROJECT_ROOT` to the project directory, so every task can load
+[`terminal.sh`](.mise/lib/terminal.sh) with the same path, regardless of how
+deeply the task is nested. The `:?` stops the script if the variable is unset
+or empty.
+
+Use the POSIX shell's `.` command to load the helpers in the current shell.
+
+```sh
+#!/bin/sh
+set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+
+set_terminal_title "api"
+info "Starting the API..."
+exec ./mvnw spring-boot:run
+```
+
+The library handles terminal titles, coloured messages, confirmation prompts
+and opening URLs. Set `NO_COLOR=1` to disable colours. Redirected output
+automatically uses plain text.
+
+Keep the service and volume keys `postgres` and `pgadmin` and include both
+health checks so `pg:start` and `pg:status` can detect readiness.
 Cleanup uses `docker compose volumes` to find the current project's volumes and
 checks their Compose labels. Other services, their volumes, and the network stay in place.
 

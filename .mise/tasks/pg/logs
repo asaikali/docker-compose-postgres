@@ -1,3 +1,6 @@
 #!/bin/sh
 #MISE description="Follow PostgreSQL and pgAdmin logs"
+set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+
 exec docker compose logs --follow postgres pgadmin
