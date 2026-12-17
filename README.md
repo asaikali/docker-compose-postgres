@@ -2,36 +2,40 @@
 
 # Frictionless Local Postgres with Docker Compose
 
-Steps to try out the sample.
+## Quick start
 
-* checkout the code
-* run postgres and pgAdmin using `docker compose up`
-* Using a browser go to `localhost:15433` and explore the pgAdmin console. There should be two
-databases `demo1` and `demo2`. pgAdmin will not ask for any passwords.
-* run the spring boot sample application with `./mvnw spring-boot:run` you will need Java 25 JDK
-installed for this command to work. If you are only interested in the postgres docker-compose
-configuration you can skip this step.
+You need Docker with Compose 2.23.1 or later. The optional Spring Boot 4.2.0 sample
+and its tests require JDK 25. The Maven Wrapper downloads Maven 3.10.3 for you.
+
+Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
+Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
+
+1. From the repository root, run `docker compose up -d` to start PostgreSQL 19 and pgAdmin.
+2. Open [pgAdmin](http://localhost:15433) and expand **Servers → Docker Compose → Databases**.
+   You should see `demo1` and `demo2` alongside the default `postgres` database.
+3. Optionally, run `./mvnw spring-boot:run` and open [the sample API](http://localhost:8080/).
+4. When you're done, stop the application and run `docker compose down` to remove the
+   containers while keeping both data volumes.
 
 Check out my blog [adibsaikali.com](https://adibsaikali.com) for a nice directory of other samples
 and technical posts. Full details of how the sample works below.
 
 ## Overview
 
-PostgresSQL is a very powerful open source database that is available everywhere from
+PostgreSQL is a very powerful open source database that is available everywhere from
 laptops to cloud providers. I have been using postgres for decades starting
 in 1998. There are two distinct ways that I use postgres on my dev workstation.
 
 * ephemeral mode to execute automated tests
 * persistent mode during development and manual testing
 
-For automated integration testing I rely on the [test containers](https://www.testcontainers.org/)
-project to automatically launch a fresh postgres database for each junit test. This makes tests
-reproducible, relatively quick and painless to write. While tests are executing I don't need to
-interact with the postgres server the tests are running against.
+For integration tests I use [Testcontainers](https://www.testcontainers.org/) to launch
+a fresh PostgreSQL container for each Spring test application context. Tests that share
+the context also share the database.
 
-As I write code and manually interact with the application I am working on I want inspect the
-postgres database the application is talking to. For many years I got away with installing a
-local PostgresSQL on my dev machine. Everytime a new developer joins the project they have to
+As I write code and manually interact with the application I am working on I want to inspect the
+PostgreSQL database the application is talking to. For many years I got away with installing
+PostgreSQL on my dev machine. Every time a new developer joins the project they have to
 install PostgreSQL on their workstation, then run a script to create the development database.
 If the developer is working on two different applications that use different versions of PostgreSQL
 then local workstation setup gets more complicated. Docker compose can significantly reduce local
@@ -139,9 +143,10 @@ services:
     volumes:
       - postgres:/data/postgres
     ports:
-      - "${PG_PORT:-15432}:5432"
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
     restart: unless-stopped
 ```
+
 #### pgvector
 
 This repo uses the [pgvector](https://github.com/pgvector/pgvector) image
@@ -162,18 +167,18 @@ CREATE EXTENSION vector;
 The `demo1` database does not have pgvector enabled, keeping it as a standard PostgreSQL
 database for the Spring Boot sample application.
 
-To switch back to standard PostgreSQL without pgvector, swap the image lines in
-`compose.yaml`:
+For a **new data volume** with standard PostgreSQL, make two changes in `compose.yaml`.
+First, select the standard image under `services.postgres`.
 
 ```yaml
 image: "postgres:19"
 # image: "pgvector/pgvector:pg19"
 ```
 
-In order to make the environment reproducible and predictable we explicitly set
-the postgres container version rather than using `postgres:latest` or `postgres`
-which would lead to unpredictability since we would get whatever is the latest version of
-postgres at the time we run `docker compose up`.
+Then keep only `CREATE DATABASE demo2;` in `configs.postgres_init.content`.
+The standard image lacks pgvector, so `CREATE EXTENSION vector;` would fail during
+initialization. If an existing database uses vector data, keep the pgvector image
+until you've migrated that data.
 
 To configure the administrative user for the database we set the `POSTGRES_USER` and
 `POSTGRES_PASSWORD` environment variables.
@@ -183,17 +188,16 @@ This directory is mapped to postgres volume via the mapping `postgres:/data/post
 
 #### Shared Memory (`shm_size`)
 
-Docker containers default to 64MB of `/dev/shm` (shared memory). PostgreSQL relies on shared
-memory for `shared_buffers` (default 128MB), locks, and parallel query coordination. When
-PostgreSQL's shared memory usage exceeds the container's `/dev/shm` limit, you get the
-cryptic error `ERROR: could not resize shared memory segment: No space left on device`
-which has nothing to do with disk space.
+In this Linux container, PostgreSQL uses anonymous `mmap` for its main shared memory
+region, including `shared_buffers`. It uses POSIX dynamic shared memory for work
+such as parallel queries. Those allocations can exhaust `/dev/shm` and cause
+`could not resize shared memory segment: No space left on device` even when the
+database volume has free space.
 
-Setting `shm_size: 256mb` raises this limit to comfortably cover the default `shared_buffers`
-with headroom for other shared memory usage. This is a Docker setting, not a PostgreSQL one —
-it controls the size of the tmpfs mount at `/dev/shm` inside the container. Since tmpfs only
-consumes physical RAM for data actually written, this does not pre-allocate 256MB — it simply
-sets the upper limit.
+`shm_size: 256mb` raises Docker's default `/dev/shm` limit from 64 MiB to 256 MiB
+without reserving that memory up front. See the
+[PostgreSQL memory settings](https://www.postgresql.org/docs/19/runtime-config-resource.html)
+for the distinction between `shared_memory_type` and `dynamic_shared_memory_type`.
 
 #### Creating Databases
 
@@ -228,25 +232,27 @@ configs:
     target: /docker-entrypoint-initdb.d/docker_postgres_init.sql
 ```
 
-**Note:** Initialization scripts are only run when the container starts with an empty data
-directory. If you need to re-run them, remove the postgres volume first with `./pg clean`.
+Initialization scripts run only when the data directory is empty. Restarting the
+container with an existing volume skips them.
+
+> [!WARNING]
+> `./pg clean` runs `docker compose down -v` and **deletes both the PostgreSQL data
+> and pgAdmin settings**. Use it only if you can discard both volumes.
 
 #### Port Mapping
 
-In order to make the postgres database running inside the docker container accessible to
-applications on the workstation we map the default postgres port `5432` to
-`15432` as shown by the docker-compose configuration below.
+Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
+workstation can connect through the published port. Using `15432` avoids conflicts
+with a local PostgreSQL installation on `5432`. Set `PG_PORT` to change the host port.
 
 ```yaml
 ports:
-  - "${PG_PORT:-15432}:5432"
+  - "127.0.0.1:${PG_PORT:-15432}:5432"
 ```
 
-When a developer checks out the git repo with the application source code in it we want
-them to be able to run `docker compose up` and have that work, this is why we expose
-port `15432` since the workstation might already have postgres installed and listening
-on the default port `5432`. Our hope is that port `15432` is available on the developer's
-workstation. The port can be customized using the `PG_PORT` environment variable.
+Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
+Set `PGADMIN_PORT` to change the host port while keeping the loopback binding.
+pgAdmin connects directly to `postgres:5432` over the Compose network.
 
 ### pgAdmin Container
 
@@ -271,7 +277,7 @@ pgadmin:
   volumes:
     - pgadmin:/var/lib/pgadmin
   ports:
-    - "${PGADMIN_PORT:-15433}:80"
+    - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
   entrypoint:
     - "/bin/sh"
     - "-c"
@@ -283,15 +289,10 @@ We use `dpage/pgadmin4:latest` to track the latest pgAdmin release.
 The `dpage` namespace belongs to Dave Page, the lead developer and
 maintainer of the pgAdmin project — this is the official container image for pgAdmin.
 
-pgAdmin can run in one of two modes desktop mode or server mode. When running in
-desktop mode pgAdmin assumes that it can only be reached from a developer's workstation
-and thus it will not require authentication to access the pgAdmin user interface.
-In server mode pgAdmin assumes that it is accessible to anyone on the network therefore
-it will require users to log in.
-
-Since we are running pgAdmin on developer workstation accessible only on localhost we want to
-skip pgAdmin authentication. Therefore, we run pgAdmin in desktop mode by setting the
-environment variable `PGADMIN_CONFIG_SERVER_MODE: "False"`.
+We set `PGADMIN_CONFIG_SERVER_MODE: "False"` to run pgAdmin in desktop mode,
+which skips the web login. Server mode requires users to sign in. Desktop mode
+doesn't restrict network access. Docker's [port mappings](#port-mapping) determine
+which host interfaces accept connections.
 
 Even though pgAdmin is running in desktop mode we still need to set up an admin
 username and password using the environment variables below.
@@ -302,12 +303,11 @@ environment:
   PGADMIN_DEFAULT_PASSWORD: "admin"
 ```
 
-pgAdmin is a generic console it can connect to multiple postgres servers. Therefore, it stores
-the details of databases to connect to such as hostname, port number, user name, passwords
-in pgAdmin. Since these credentials are sensitive it encrypts them with a master password
-that must be entered by the user everytime they use pgAdmin. Since we are running pgAdmin to
-administer the single local development server running in docker we can disable the master password
-with the environment variable `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"`.
+The pgAdmin [master password](https://www.pgadmin.org/docs/pgadmin4/latest/master_password.html)
+protects saved server passwords when an operating system password store is unavailable.
+We disable that prompt with `PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"`.
+PostgreSQL still requires a password for the network connection. We supply it
+through a password file.
 
 Normal behaviour of pgAdmin is for a user to use the GUI to define a connection to a database as
 shown below.
@@ -338,10 +338,8 @@ volumes:
  - pgadmin:/var/lib/pgadmin
 ```
 
-pgAdmin provides no mechanism to set passwords for the connections in `servers.json` since
-database passwords are sensitive and therefore should not be stored locally. This is a
-very good policy on pgAdmin's part but given our goal of being able to just land directly
-in the UI  we have to override the pgAdmin container entrypoint as shown below.
+The `PassFile` field in `servers.json` points to `/tmp/pgpassfile`. We override the
+container entrypoint to create that file before starting pgAdmin.
 
 ```yaml
 entrypoint:
@@ -350,63 +348,56 @@ entrypoint:
   - "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
 ```
 
-Docker executes an entrypoint via exec() function call without any shell expansion.
-A docker entry point is an array of strings the first is the name of the executable
-to run followed by the parameters to pass to the executable. To make formatting easier in  the
-`docker-compose` file I used the list form as show in the code snippet above.
-If we remove the yaml and docker entrypoint formatting the command executed is the one below.
+Compose passes the entire third list item to `/bin/sh -c` as one argument.
+The equivalent shell command inside the container needs quotes around that argument.
 
- ```bash
-/bin/sh -c /bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh
+```bash
+/bin/sh -c "/bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile && chmod 600 /tmp/pgpassfile && /entrypoint.sh"
 ```
 
-`/bin/sh -c` is used to execute the shell with input from the command line rather than from a file.
-The `&&` is used to chain a series of separate commands on a single line. If any command fails
-subsequent commands will not be executed. With these advanced shell features explained we can
-breakdown the command into individual steps.
+The shell runs each command after `&&` only if the previous command succeeded.
+The first command writes the PostgreSQL password file.
 
 ```bash
 /bin/echo 'postgres:5432:*:postgres:password' > /tmp/pgpassfile
 ```
 
-The command above will write a postgres password file to `/tmp/pgpassfile` which is referenced
-in the `servers.json`
+The server definition in `servers.json` references the same path.
 
 ```json
 {
-    "Servers": {
-      "1": {
-        "PassFile": "/tmp/pgpassfile"
-      }
+  "Servers": {
+    "1": {
+      "PassFile": "/tmp/pgpassfile"
     }
   }
+}
 ```
 
-A postgres password file has the format `hostname:port:database:username:password` with
-the ability to use `*` a wild card match on the first 4 fields. So we write
-`postgres:5432:*:postgres:password` into the `/tmp/pgpassfile` notice that we use
-`*` for the database portion this means that for all databases pgAdmin will try to use
-`postgres` as the username and `password` as the password.
+Each line uses the format `hostname:port:database:username:password`. A `*` matches
+any value in one of the first four fields. In `postgres:5432:*:postgres:password`,
+the wildcard matches every database on `postgres:5432` for the user `postgres`.
 
-For security reasons pgAdmin will ignore any password files that are not locked down with
-unix permissions of 600. Therefore, the next command we execute is `chmod 600 /tmp/pgpassfile`
+On Unix, the PostgreSQL client ignores a [password file](https://www.postgresql.org/docs/19/libpq-pgpass.html)
+if the group or other users have any access. We use `chmod 600 /tmp/pgpassfile`
+to give only the owner read and write access.
 
-With the password file written with the correct unix permission we launch the pgAdmin container
-entry point by calling `/entrypoint.sh` which on startup will find password file and server
-connections that point to the postgres we launched in docker. The net result is that you can
-just click around the pgAdmin UI, and you will not have to set up any connections or passwords.
+Finally, `/entrypoint.sh` imports the server definition and starts pgAdmin.
+When you open the server in pgAdmin, the PostgreSQL client reads the password file.
 
 ## Using the pg Script
 
-This repository includes a convenient shell script called `pg` that simplifies the management of PostgreSQL and pgAdmin containers. The script provides a simple command-line interface to start, stop, and manage the Docker Compose setup.
+The [`pg`](pg) Bash script manages PostgreSQL and pgAdmin through Docker Compose.
 
 ### Commands
 
-- `./pg start`: Start PostgreSQL and pgAdmin containers in detached mode
-- `./pg status`: Display container status and connection information (including JDBC URL and psql command)
-- `./pg stop`: Stop the running containers
-- `./pg clean`: Stop containers and remove all associated volumes (data cleanup)
-- `./pg fix`: Detect and resolve port conflicts automatically
+| Command | Effect |
+| --- | --- |
+| `./pg start` | Starts PostgreSQL and pgAdmin in detached mode. |
+| `./pg status` | Shows container status and connection details, including the JDBC URL and a `psql` command. |
+| `./pg stop` | Removes the project's containers and network, preserving both volumes. |
+| `./pg clean` | Removes the containers and network and **deletes PostgreSQL data and pgAdmin settings**. |
+| `./pg fix` | Stops Docker containers or entire Compose projects using the configured ports. |
 
 ### Examples
 
@@ -425,12 +416,18 @@ Stop the containers:
 ./pg stop
 ```
 
-If you encounter port conflicts (e.g., ports 15432 or 15433 are already in use), you can use:
+If a port is busy, you can [choose different ports](#environment-variables) or
+inspect the containers using the default ports before running `./pg fix`.
+
 ```bash
-./pg fix
+docker ps --filter publish=15432
+docker ps --filter publish=15433
 ```
 
-The script will automatically detect containers using these ports and stop them.
+`./pg fix` runs `docker compose down` for a matching container when it finds the
+project's Compose file. **This can stop every service in another project without
+confirmation.** Otherwise it runs `docker stop` on the matching container.
+It cannot stop a process running directly on the host.
 
 ### Environment Variables
 
@@ -455,8 +452,16 @@ PG_PORT=25434 PGADMIN_PORT=25435 ./pg stop
 The sample Spring Boot application demonstrates how to use the Docker Compose setup with
 a real application. It provides a simple REST API that serves quotes from the database.
 
-Running the application with the command `./mvnw spring-boot:run` and making a request
-to `localhost:8080/` should return a random quote similar to the one below
+Run `./mvnw spring-boot:run` and try the endpoints in
+[`MessageController`](src/main/java/com/example/demo/MessageController.java).
+
+| Request | Response |
+| --- | --- |
+| [`GET /`](http://localhost:8080/) | A random quote. |
+| [`GET /quotes`](http://localhost:8080/quotes) | All quotes. |
+| `GET /quotes/{id}` | The quote with that ID, or HTTP 404 if it doesn't exist. |
+
+For example, [`GET /quotes/4`](http://localhost:8080/quotes/4) returns this seeded quote.
 
 ```json
 {
@@ -475,7 +480,7 @@ dependency. When you run `./mvnw spring-boot:run`, Spring Boot automatically:
 2. Starts the containers if they aren't already running
 3. Reads each container's labels, ports, and environment variables
 4. Auto-configures connection details (datasource URL, username, password, database name)
-5. Stops the containers when the application shuts down
+5. Runs `docker compose down` on shutdown if Spring Boot started the services
 
 This means **no datasource configuration is needed in `application.yml`**. Spring Boot
 derives everything from the running container. The key that makes this work is the
@@ -491,8 +496,14 @@ services:
 This label tells Spring Boot that this container provides a PostgreSQL service connection.
 Spring Boot reads the container's mapped port (which may vary if `PG_PORT` is customized)
 and the `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` environment variables to
-configure the datasource automatically. Changing these values in `compose.yaml` is
-the only step needed — no `application.yml` changes required.
+configure the datasource automatically. Changing the host port requires no edits
+to `application.yml`.
+
+The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
+uses these environment variables to initialize an empty data directory. Changing them
+later leaves existing roles, passwords, and databases unchanged. Update the database
+itself to match any new settings. Keep the username in `pgadmin_servers`, the
+credentials in the pgAdmin entrypoint, and the `DB_*` values in `pg` in sync as well.
 
 The pgadmin service has a different label to opt out of this auto-configuration:
 
@@ -517,13 +528,11 @@ spring:
         timeout: 1m
 ```
 
-With `start-and-stop`, Spring Boot starts the containers when the application starts and
-stops them when it shuts down. This is convenient for development — just run
-`./mvnw spring-boot:run` and everything is managed for you.
-
-Before Spring Boot 3.1, developers had to manually configure the datasource URL, username,
-and password in `application.yml` and ensure the containers were already running before
-starting the application. The Docker Compose support eliminates this manual coordination.
+If you start the services first with `docker compose up -d` or `./pg start`,
+[Spring Boot](https://docs.spring.io/spring-boot/reference/features/dev-services.html)
+reuses them and leaves them running when the application exits. Stop them with
+`docker compose down` or `./pg stop`. To let Spring Boot manage the full lifecycle,
+run `./mvnw spring-boot:run` with the services stopped.
 
 ### Flyway
 
@@ -532,8 +541,11 @@ You can find the DDL in the file `src/main/resources/db/migration/V1__create_quo
 
 ### Testcontainers
 
-[Testcontainers](https://www.testcontainers.org/) launches a fresh PostgreSQL container for
-each test run, making tests reproducible without any external database setup.
+With Docker running, use `./mvnw test` to run the integration test or
+`./mvnw clean verify` for a clean build including the test. You can leave the Compose
+services stopped. [Testcontainers](https://www.testcontainers.org/) starts a separate
+`postgres:19` container. Flyway creates the schema and seeds the five quotes that the
+test checks.
 
 #### Evolution of Testcontainers Support in Spring Boot
 
@@ -610,9 +622,10 @@ and stops it after they are destroyed. With the JUnit approach, the container ma
 before Spring destroys beans that still hold database connections, causing errors during
 cleanup.
 
-No test `application.yml` is needed — `@ServiceConnection` handles everything. Multiple
-test classes sharing the same `@Import` reuse a single Spring application context (and
-therefore a single container), keeping the test suite fast.
+No separate test `application.yml` is needed. [Spring Boot](https://docs.spring.io/spring-boot/reference/testing/testcontainers.html)
+starts the container bean once per test application context. Test classes that reuse
+the same cached context share the container and its data. A new context with this
+configuration gets a fresh container.
 
 ## Conclusion
 

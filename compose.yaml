@@ -50,7 +50,7 @@ services:
     volumes:
       - postgres:/data/postgres
     ports:
-      - "${PG_PORT:-15432}:5432"
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
     restart: unless-stopped
 
   pgadmin:
@@ -74,7 +74,7 @@ services:
     volumes:
       - pgadmin:/var/lib/pgadmin
     ports:
-      - "${PGADMIN_PORT:-15433}:80"
+      - "127.0.0.1:${PGADMIN_PORT:-15433}:80"
     entrypoint:
       - "/bin/sh"
       - "-c"
