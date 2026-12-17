@@ -454,19 +454,19 @@ inside WSL with Docker Desktop integration enabled. `pg:admin` uses `wslview` or
 
 | Command | Effect |
 | --- | --- |
-| `mise run pg:start` | Start both services and wait until they're ready. |
-| `mise run pg:status` | Show service health and connection details. |
-| `mise run pg:fix` | Identify Docker containers and local processes using the requested ports. |
-| `mise run pg:logs` | Follow both logs. Press Ctrl+C to exit and leave the services running. |
-| `mise run pg:psql` | Run `psql` inside the PostgreSQL container. |
-| `mise run pg:admin` | Open pgAdmin in your default browser. |
-| `mise run pg:stop` | Stop both services and keep their containers and data. |
-| `mise run pg:clean` | Ask before removing both containers and **deleting their data**. |
+| `mise pg:start` | Start PostgreSQL and pgAdmin and wait until they're ready. |
+| `mise pg:status` | Show service health and connection details. |
+| `mise pg:fix` | Find port conflicts and offer to stop conflicting containers. |
+| `mise pg:logs` | Follow PostgreSQL and pgAdmin logs. Press Ctrl+C to exit and leave the services running. |
+| `mise pg:psql` | Run `psql` inside the PostgreSQL container. |
+| `mise pg:admin` | Open pgAdmin in your default browser. |
+| `mise pg:stop` | Stop PostgreSQL and pgAdmin without deleting data. |
+| `mise pg:clean` | Ask before removing the containers and **deleting PostgreSQL data and pgAdmin settings**. |
 
 `pg:start` starts only PostgreSQL and pgAdmin in the background and waits up to
 60 seconds for both health checks to pass. PostgreSQL must accept TCP connections
 and pgAdmin must respond to an HTTP request at `/misc/ping`. If startup fails,
-run `mise run pg:status` to check each service and `mise run pg:logs` to investigate.
+run `mise pg:status` to check each service and `mise pg:logs` to investigate.
 
 `pg:status` reports the current state without waiting. It shows the JDBC URL and
 `psql` command when PostgreSQL is healthy and the browser URL when pgAdmin is
@@ -478,8 +478,8 @@ healthy. A successful `pg:start` prints the same details.
 omit the overrides when running those tasks.
 
 ```bash
-PG_PORT=25434 PGADMIN_PORT=25435 mise run pg:start
-mise run pg:admin
+PG_PORT=25434 PGADMIN_PORT=25435 mise pg:start
+mise pg:admin
 ```
 
 Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
@@ -487,13 +487,19 @@ Both `pg:status` and `pg:psql` read `POSTGRES_USER`, `POSTGRES_PASSWORD`, and
 `services.postgres.environment` in `compose.yaml`. The `psql` command printed by
 `pg:start` and `pg:status` includes the password, so avoid sharing their output.
 
-With PostgreSQL running, use `mise run pg:psql` without installing `psql` locally.
-Pass arguments after `--`, for example `mise run pg:psql -- -d demo2`.
-Type `\q` to exit.
+With PostgreSQL running, use `mise pg:psql` to open a SQL shell without
+installing `psql` locally. Type `\q` to exit. Pass arguments to `psql` after `--`.
+
+```bash
+mise pg:psql -- -d demo2 -c 'SELECT current_database();'
+```
+
+Run `mise pg:psql --help` for task help or `mise pg:psql -- --help` for
+the PostgreSQL client's options.
 
 ### Resolving port conflicts
 
-If a port is busy, run `mise run pg:fix` with the same `PG_PORT` and
+If a port is busy, run `mise pg:fix` with the same `PG_PORT` and
 `PGADMIN_PORT` overrides you used for startup. The task uses `jq` supplied by
 mise to read the requested ports from the resolved Compose configuration.
 
@@ -506,20 +512,20 @@ mise to read the requested ports from the resolved Compose configuration.
   skips this check.
 
 Without an interactive terminal, the task only reports conflicts. After freeing
-the ports or choosing different ones, run `mise run pg:start` again.
+the ports or choosing different ones, run `mise pg:start` again.
 
 ### Cleaning up
 
-Run `mise run pg:stop` to keep your data. To remove both containers and
+Run `mise pg:stop` to keep your data. To remove both containers and
 **permanently delete PostgreSQL data and pgAdmin settings**, run
-`mise run pg:clean`. Type `y` or `yes` to confirm, or press Enter to cancel.
+`mise pg:clean`. Type `y` or `yes` to confirm, or press Enter to cancel.
 
 Without an interactive terminal, `pg:clean` exits with an error before making
 any changes unless you pass `--force`. Use this command to skip the prompt in
 automation.
 
 ```bash
-mise run pg:clean --force
+mise pg:clean --force
 ```
 
 ### Reusing the tasks
@@ -611,9 +617,9 @@ spring:
         timeout: 1m
 ```
 
-If you start the services first with `docker compose up -d` or `mise run pg:start`,
+If you start the services first with `docker compose up -d` or `mise pg:start`,
 [Spring Boot](https://docs.spring.io/spring-boot/reference/features/dev-services.html)
-reuses them and leaves them running when the application exits. Use `mise run pg:stop`
+reuses them and leaves them running when the application exits. Use `mise pg:stop`
 to stop the two containers or `docker compose down` to remove the project's containers
 and network. Both preserve the data volumes. To let Spring Boot manage the full
 lifecycle, run `./mvnw spring-boot:run` with the services stopped.

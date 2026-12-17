@@ -1,3 +1,3 @@
 #!/bin/sh
-#MISE description="Stop both services and preserve data"
+#MISE description="Stop PostgreSQL and pgAdmin without deleting data"
 exec docker compose stop postgres pgadmin

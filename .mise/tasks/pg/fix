@@ -1,5 +1,5 @@
 #!/bin/sh
-#MISE description="Find Docker and local process port conflicts"
+#MISE description="Find port conflicts and offer to stop containers"
 #MISE raw=true
 #MISE tools={jq="latest"}
 set -eu

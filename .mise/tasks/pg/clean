@@ -1,23 +1,23 @@
 #!/bin/sh
-#MISE description="Delete both containers and all their data"
+#MISE description="Delete PostgreSQL and pgAdmin containers and their data"
 #MISE raw=true
-#USAGE flag "--force" help="Skip confirmation and permanently delete both containers and their data"
+#USAGE flag "--force" help="Skip confirmation and permanently delete PostgreSQL data and pgAdmin settings"
 set -eu
 
 if [ "$#" -eq 0 ]; then
     if [ ! -t 0 ]; then
-        echo "Cleanup requires confirmation. For automation, run 'mise run pg:clean --force'." >&2
+        echo "Cleanup requires confirmation. For automation, run 'mise pg:clean --force'." >&2
         exit 1
     fi
 
-    printf 'Remove both containers and permanently delete PostgreSQL data and pgAdmin settings? [y/N] ' >&2
+    printf 'Remove the containers and permanently delete PostgreSQL data and pgAdmin settings? [y/N] ' >&2
     IFS= read -r answer || exit 1
     case "$answer" in
         [yY]|[yY][eE][sS]) ;;
         *) echo "Cleanup cancelled."; exit 0 ;;
     esac
 elif [ "$#" -ne 1 ] || [ "$1" != "--force" ]; then
-    echo "Usage: mise run pg:clean [--force]" >&2
+    echo "Usage: mise pg:clean [--force]" >&2
     exit 2
 fi
 

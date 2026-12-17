@@ -1,11 +1,12 @@
 #!/bin/sh
 #MISE description="Run psql inside the PostgreSQL container"
 #MISE raw=true
+#USAGE arg "[args]..." help="Pass arguments to psql after -- (e.g. mise pg:psql -- -d demo2)"
 set -eu
 
 container=$(docker compose ps --quiet --status running postgres)
 if [ -z "$container" ]; then
-    echo "PostgreSQL is not running. Start it with 'mise run pg:start'." >&2
+    echo "PostgreSQL is not running. Start it with 'mise pg:start'." >&2
     exit 1
 fi
 
