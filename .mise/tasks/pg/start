@@ -9,8 +9,8 @@ timeout=60
 info "Waiting up to $timeout seconds for PostgreSQL and pgAdmin to be ready..."
 result=0
 docker compose up -d --no-deps --wait --wait-timeout "$timeout" postgres pgadmin || result=1
-check_port postgres 5432 DB_POSTGRES_PORT pg >&2 || result=1
-check_port pgadmin 80 DB_PGADMIN_PORT pg >&2 || result=1
+check_port postgres 5432 PG_PORT pg >&2 || result=1
+check_port pgadmin 80 PG_ADMIN_PORT pg >&2 || result=1
 if [ "$result" -ne 0 ]; then
     die "Startup failed. Check 'mise pg:status' and 'mise pg:logs'."
 fi

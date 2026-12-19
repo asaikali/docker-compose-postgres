@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: "jdbc:postgresql://127.0.0.1:${DB_POSTGRES_PORT:15432}/demo1"
+    url: "jdbc:postgresql://127.0.0.1:${PG_PORT:15432}/demo1"
     username: demo1
     password: demo1
 

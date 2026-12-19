@@ -12,7 +12,7 @@ class TestDatabaseConfig {
 
 	@Bean
 	@ServiceConnection
-	PostgreSQLContainer postgres(@Value("${POSTGRES_IMAGE:pgvector/pgvector:pg19}") String image) {
+	PostgreSQLContainer postgres(@Value("${PG_IMAGE:pgvector/pgvector:pg19}") String image) {
 		return new PostgreSQLContainer(image);
 	}
 }

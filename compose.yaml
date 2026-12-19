@@ -1,20 +1,20 @@
 services:
   postgres:
     # The initialization script enables pgvector in demo2.
-    image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
+    image: "${PG_IMAGE:-pgvector/pgvector:pg19}"
     # Docker defaults to 64mb /dev/shm which can cause "No space left on device" errors.
     # PostgreSQL uses shared memory for shared_buffers (default 128mb), locks, and parallel queries.
     # 256mb provides headroom beyond the default shared_buffers without pre-allocating RAM (tmpfs
     # only consumes physical memory for data actually written).
-    shm_size: 256mb
+    shm_size: "${PG_SHM_SIZE:-256mb}"
     environment:
-      POSTGRES_USER: "${POSTGRES_ADMIN_USER:-postgres}"
-      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:-password}"
+      POSTGRES_USER: "${PG_USER:-postgres}"
+      POSTGRES_PASSWORD: "${PG_PASSWORD:-password}"
       # POSTGRES_DB can create a single database on first startup.
       # The SQL below creates both databases with their own owners instead.
       # POSTGRES_DB: "demo1"
     ports:
-      - "127.0.0.1:${DB_POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
     volumes:
       - postgres:/var/lib/postgresql
     configs:
@@ -31,10 +31,10 @@ services:
     restart: unless-stopped
 
   pgadmin:
-    image: "dpage/pgadmin4:latest"
+    image: "${PG_ADMIN_IMAGE:-dpage/pgadmin4:latest}"
     environment:
-      PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-      PGADMIN_DEFAULT_PASSWORD: "admin"
+      PGADMIN_DEFAULT_EMAIL: "${PG_ADMIN_EMAIL:-admin@example.com}"
+      PGADMIN_DEFAULT_PASSWORD: "${PG_ADMIN_PASSWORD:-admin}"
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
       PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
@@ -44,7 +44,7 @@ services:
       # access logs to keep pg:logs readable and avoid filling the pgAdmin volume.
       GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
-      - "127.0.0.1:${DB_PGADMIN_PORT:-15433}:80"
+      - "127.0.0.1:${PG_ADMIN_PORT:-15433}:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
     configs:
@@ -80,7 +80,7 @@ configs:
       CREATE EXTENSION vector;
   pgadmin_passfile:
     content: |
-      postgres:5432:*:${POSTGRES_ADMIN_USER:-postgres}:${POSTGRES_ADMIN_PASSWORD:-password}
+      postgres:5432:*:${PG_USER:-postgres}:${PG_PASSWORD:-password}
   pgadmin_servers:
     content: |
       {
@@ -89,7 +89,7 @@ configs:
             "Name": "Docker Compose",
             "Group": "Servers",
             "Port": 5432,
-            "Username": "${POSTGRES_ADMIN_USER:-postgres}",
+            "Username": "${PG_USER:-postgres}",
             "Host": "postgres",
             "SSLMode": "prefer",
             "MaintenanceDB": "postgres",

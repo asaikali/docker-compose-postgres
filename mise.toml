@@ -12,16 +12,16 @@ experimental = true
 [daemons_settings]
 namespace = "docker-compose-postgres"
 
-[daemons.db]
+[daemons.pg]
 run = "exec docker compose up"
 ready_cmd = "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U demo1 -d demo1"
 proxy = false
 # Reserve a consecutive pair for each worktree.
-ports.postgres = { auto = true, base = 15432, stride = 2 }
-ports.pgadmin = { auto = true, base = 15433, stride = 2 }
+port = { auto = true, base = 15432, stride = 2 }
+ports.admin = { auto = true, base = 15433, stride = 2 }
 
 [daemons.api]
-depends = ["db"]
+depends = ["pg"]
 run = "exec env SERVER_PORT=$API_PORT ./mvnw spring-boot:run"
 port = { auto = true, base = 8080 }
 ready_cmd = "curl -fsS http://127.0.0.1:$API_PORT/actuator/health"

@@ -33,6 +33,30 @@ build and run the demo API.
 Check out my blog [adibsaikali.com](https://adibsaikali.com) for a nice directory of other samples
 and technical posts. Full details of how the sample works below.
 
+## Configuration
+
+Compose supplies the defaults below. Export overrides in your shell or put
+them in the `[env]` section of `mise.local.toml`. With mise, configure
+[port overrides](#overriding-host-ports-with-mise) on the `pg` daemon so
+Compose and the API use the same worktree ports.
+
+| Setting | Standalone default | Purpose |
+| --- | --- | --- |
+| `PG_PORT` | `15432` | PostgreSQL host port |
+| `PG_IMAGE` | `pgvector/pgvector:pg19` | PostgreSQL image for Compose and Testcontainers |
+| `PG_USER` | `postgres` | PostgreSQL administrator |
+| `PG_PASSWORD` | `password` | PostgreSQL administrator password used by pgAdmin to connect |
+| `PG_SHM_SIZE` | `256mb` | PostgreSQL shared memory limit |
+| `PG_ADMIN_PORT` | `15433` | pgAdmin host port |
+| `PG_ADMIN_IMAGE` | `dpage/pgadmin4:latest` | pgAdmin image |
+| `PG_ADMIN_EMAIL` | `admin@example.com` | pgAdmin account email |
+| `PG_ADMIN_PASSWORD` | `admin` | pgAdmin account password |
+
+When upgrading, stop the API and the old database daemon before switching
+versions. Update any local overrides to the names above and run
+`mise daemons start api`. Keep the same PostgreSQL credentials for
+[existing volumes](#existing-volumes).
+
 ## Overview
 
 PostgreSQL is a very powerful open source database that is available everywhere from
@@ -79,16 +103,16 @@ The `postgres` service in [`compose.yaml`](compose.yaml) runs PostgreSQL with pg
 ```yaml
 services:
   postgres:
-    image: "${POSTGRES_IMAGE:-pgvector/pgvector:pg19}"
-    shm_size: 256mb
+    image: "${PG_IMAGE:-pgvector/pgvector:pg19}"
+    shm_size: "${PG_SHM_SIZE:-256mb}"
     environment:
-      POSTGRES_USER: "${POSTGRES_ADMIN_USER:-postgres}"
-      POSTGRES_PASSWORD: "${POSTGRES_ADMIN_PASSWORD:-password}"
+      POSTGRES_USER: "${PG_USER:-postgres}"
+      POSTGRES_PASSWORD: "${PG_PASSWORD:-password}"
       # POSTGRES_DB can create a single database on first startup.
       # The SQL below creates both databases with their own owners instead.
       # POSTGRES_DB: "demo1"
     ports:
-      - "127.0.0.1:${DB_POSTGRES_PORT:-15432}:5432"
+      - "127.0.0.1:${PG_PORT:-15432}:5432"
     volumes:
       - postgres:/var/lib/postgresql
     configs:
@@ -114,13 +138,13 @@ AI/ML applications that work with embeddings.
 The [initialization script](#inline-config-files) connects to `demo2` before
 enabling the extension. The sample API uses `demo1`, which has no vector extension.
 
-Compose and [Testcontainers](#testcontainers) both read `POSTGRES_IMAGE` and
-independently default to `pgvector/pgvector:pg19`. Export `POSTGRES_IMAGE` in
+Compose and [Testcontainers](#testcontainers) both read `PG_IMAGE` and
+independently default to `pgvector/pgvector:pg19`. Export `PG_IMAGE` in
 your shell or set it under `[env]` in `mise.local.toml` for your checkout.
 For example, to select a specific pgvector release for PostgreSQL 19, use
-`POSTGRES_IMAGE = "pgvector/pgvector:1.0.0-pg19"`.
+`PG_IMAGE = "pgvector/pgvector:1.0.0-pg19"`.
 
-To use standard PostgreSQL with a **new data volume**, set `POSTGRES_IMAGE` to
+To use standard PostgreSQL with a **new data volume**, set `PG_IMAGE` to
 `postgres:19` and remove the last two lines of `configs.postgres_init.content`
 (`\connect demo2` and `CREATE EXTENSION vector;`). Keep the users and databases.
 The standard image lacks pgvector, so `CREATE EXTENSION vector;` would fail during
@@ -135,15 +159,15 @@ such as parallel queries. Those allocations can exhaust `/dev/shm` and cause
 `could not resize shared memory segment: No space left on device` even when the
 database volume has free space.
 
-`shm_size: 256mb` raises Docker's default `/dev/shm` limit from 64 MiB to 256 MiB
+The default `PG_SHM_SIZE` of `256mb` raises Docker's default `/dev/shm` limit from 64 MiB to 256 MiB
 without reserving that memory up front. See the
 [PostgreSQL memory settings](https://www.postgresql.org/docs/current/runtime-config-resource.html)
 for the distinction between `shared_memory_type` and `dynamic_shared_memory_type`.
 
 #### Database Credentials
 
-[`compose.yaml`](compose.yaml) defaults `POSTGRES_ADMIN_USER` to `postgres`
-and `POSTGRES_ADMIN_PASSWORD` to `password` for both standalone and mise
+[`compose.yaml`](compose.yaml) defaults `PG_USER` to `postgres`
+and `PG_PASSWORD` to `password` for both standalone and mise
 daemon runs. Compose passes the values to PostgreSQL as `POSTGRES_USER` and
 `POSTGRES_PASSWORD` and uses them to populate pgAdmin's
 [server definition and password file](#inline-config-files).
@@ -170,16 +194,16 @@ to choose a different login for your checkout.
 
 Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
 workstation can connect through the published port. Using `15432` avoids conflicts
-with a local PostgreSQL installation on `5432`. Set `DB_POSTGRES_PORT` to
+with a local PostgreSQL installation on `5432`. Set `PG_PORT` to
 change the host port.
 
 ```yaml
 ports:
-  - "127.0.0.1:${DB_POSTGRES_PORT:-15432}:5432"
+  - "127.0.0.1:${PG_PORT:-15432}:5432"
 ```
 
 Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
-Set `DB_PGADMIN_PORT` to change the host port while keeping the loopback binding.
+Set `PG_ADMIN_PORT` to change the host port while keeping the loopback binding.
 pgAdmin connects directly to `postgres:5432` over the Compose network.
 If you use mise, [override the host ports in `mise.local.toml`](#overriding-host-ports-with-mise).
 
@@ -278,17 +302,17 @@ The `pgadmin` service connects to PostgreSQL over the [Compose network](#network
 ```yaml
 services:
   pgadmin:
-    image: "dpage/pgadmin4:latest"
+    image: "${PG_ADMIN_IMAGE:-dpage/pgadmin4:latest}"
     environment:
-      PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-      PGADMIN_DEFAULT_PASSWORD: "admin"
+      PGADMIN_DEFAULT_EMAIL: "${PG_ADMIN_EMAIL:-admin@example.com}"
+      PGADMIN_DEFAULT_PASSWORD: "${PG_ADMIN_PASSWORD:-admin}"
       PGADMIN_CONFIG_SERVER_MODE: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
       PGADMIN_REPLACE_SERVERS_ON_STARTUP: "True"
       PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
       GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
-      - "127.0.0.1:${DB_PGADMIN_PORT:-15433}:80"
+      - "127.0.0.1:${PG_ADMIN_PORT:-15433}:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
     configs:
@@ -306,7 +330,7 @@ services:
     restart: unless-stopped
 ```
 
-We use `dpage/pgadmin4:latest` to track the latest pgAdmin release.
+Set `PG_ADMIN_IMAGE` to pin a release. The default is `dpage/pgadmin4:latest`.
 The `dpage` namespace belongs to Dave Page, the lead developer and
 maintainer of the pgAdmin project — this is the official container image for pgAdmin.
 
@@ -344,8 +368,8 @@ username and password using the environment variables below.
 
 ```yaml
 environment:
-  PGADMIN_DEFAULT_EMAIL: "admin@example.com"
-  PGADMIN_DEFAULT_PASSWORD: "admin"
+  PGADMIN_DEFAULT_EMAIL: "${PG_ADMIN_EMAIL:-admin@example.com}"
+  PGADMIN_DEFAULT_PASSWORD: "${PG_ADMIN_PASSWORD:-admin}"
 ```
 
 The pgAdmin [master password](https://www.pgadmin.org/docs/pgadmin4/latest/master_password.html)
@@ -360,7 +384,7 @@ You can define a database connection through the pgAdmin interface.
 
 <img src="diagrams/pgAdminConnect.png" width="400" height="500" title="PgAdmin">
 
-Compose substitutes `${POSTGRES_ADMIN_USER:-postgres}` directly into the
+Compose substitutes `${PG_USER:-postgres}` directly into the
 [`pgadmin_servers` JSON](#inline-config-files) and mounts it at
 `/pgadmin4/servers.json`. The `PassFile` field points to `/tmp/pgpassfile`,
 so the password stays out of the server definition.
@@ -408,7 +432,7 @@ configs:
       CREATE EXTENSION vector;
   pgadmin_passfile:
     content: |
-      postgres:5432:*:${POSTGRES_ADMIN_USER:-postgres}:${POSTGRES_ADMIN_PASSWORD:-password}
+      postgres:5432:*:${PG_USER:-postgres}:${PG_PASSWORD:-password}
   pgadmin_servers:
     content: |
       {
@@ -417,7 +441,7 @@ configs:
             "Name": "Docker Compose",
             "Group": "Servers",
             "Port": 5432,
-            "Username": "${POSTGRES_ADMIN_USER:-postgres}",
+            "Username": "${PG_USER:-postgres}",
             "Host": "postgres",
             "SSLMode": "prefer",
             "MaintenanceDB": "postgres",
@@ -533,10 +557,10 @@ supports [named ports on custom daemons](https://mise.jdx.dev/daemons/worktrees.
 and Pitchfork installed, you can run both services under one daemon.
 
 ```sh
-mise daemons start db
+mise daemons start pg
 mise pg:status
 mise pg:admin
-mise daemons stop db
+mise daemons stop pg
 ```
 
 The daemon runs `docker compose up` in the foreground under Pitchfork. Use
@@ -554,7 +578,7 @@ when launched with `mise api:start` or the `api` daemon.
 
 ### Running the API as a mise daemon
 
-`mise daemons start api` starts `db` first, waits for PostgreSQL to accept
+`mise daemons start api` starts `pg` first, waits for PostgreSQL to accept
 TCP connections, then runs `./mvnw spring-boot:run`. The API is ready when
 `/actuator/health` succeeds. It uses port `8080` in the main checkout and
 a worktree-specific `API_PORT` in linked worktrees.
@@ -563,24 +587,24 @@ a worktree-specific `API_PORT` in linked worktrees.
 mise daemons start api
 mise exec -- sh -c 'curl -fsS "http://127.0.0.1:$API_PORT/quotes/4"'
 mise daemons stop api
-mise daemons stop db
+mise daemons stop pg
 ```
 
 ### Overriding host ports with mise
 
-Mise exports `DB_POSTGRES_PORT` and `DB_PGADMIN_PORT` from the named ports
-in `[daemons.db]`. Compose, the API and the mise tasks use these values directly.
+Mise exports `PG_PORT` and `PG_ADMIN_PORT` from `port` and `ports.admin`
+in `[daemons.pg]`. Compose, the API and the mise tasks use these values directly.
 To pin the ports in one checkout, copy the full daemon definition into
 `mise.local.toml` next to `mise.toml` and replace the automatic ports as shown.
 Git ignores this file.
 
 ```toml
-[daemons.db]
+[daemons.pg]
 run = "exec docker compose up"
 ready_cmd = "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U demo1 -d demo1"
 proxy = false
-ports.postgres = 25434
-ports.pgadmin = 25435
+port = 25434
+ports.admin = 25435
 ```
 
 Stop running daemons before editing the ports, then start them again.
@@ -598,8 +622,8 @@ this file.
 
 ```toml
 [env]
-POSTGRES_ADMIN_USER = "local_admin"
-POSTGRES_ADMIN_PASSWORD = "local-only-example"
+PG_USER = "local_admin"
+PG_PASSWORD = "local-only-example"
 ```
 
 Choose credentials that work with both formats.
@@ -616,10 +640,10 @@ Choose credentials that work with both formats.
 
 If you already have PostgreSQL data, follow the
 [existing volume instructions](#existing-volumes) before changing the credentials.
-Run `mise daemons start db` or `mise pg:start` to start both services. Once
+Run `mise daemons start pg` or `mise pg:start` to start both services. Once
 pgAdmin is healthy, run `mise pg:admin` to open it.
 The PostgreSQL administrator login is separate from pgAdmin's own
-`PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD`.
+`PG_ADMIN_EMAIL` and `PG_ADMIN_PASSWORD` settings.
 
 Use the same environment whenever you run `docker compose up`. Outside an
 activated shell, run `mise exec -- docker compose up -d --wait` to load your
@@ -634,7 +658,7 @@ any overrides in `mise.local.toml`.
 
 The task checks the configuration first. If PostgreSQL and pgAdmin request
 the same TCP port on overlapping host addresses, choose different values for
-`DB_POSTGRES_PORT` and `DB_PGADMIN_PORT`. If a mapping is missing, check
+`PG_PORT` and `PG_ADMIN_PORT`. If a mapping is missing, check
 the service name and container port in [`pg:fix`](.mise/tasks/pg/fix) against
 `compose.yaml`.
 Either error stops the scan before the task offers to stop any containers.
@@ -732,7 +756,7 @@ and their `#MISE` descriptions to your Compose file.
 | Task namespace and command hints | `pg` | `redis` |
 | Compose service name | `postgres` | `cache` |
 | Container port passed to the helpers | `5432` | `6379` |
-| Host port override in Compose and `check_port` | `DB_POSTGRES_PORT` | `REDIS_PORT` |
+| Host port override in Compose and `check_port` | `PG_PORT` | `REDIS_PORT` |
 | Volume key passed to `project_volumes` | `postgres` | `cache_data` |
 | Health check in Compose | `pg_isready` | `redis-cli ping` |
 | Interactive client inside the container | `psql` | `redis-cli` |
@@ -782,12 +806,12 @@ The API and Flyway connect as `demo1`, the owner of the `demo1` database, using
 ```yaml
 spring:
   datasource:
-    url: "jdbc:postgresql://127.0.0.1:${DB_POSTGRES_PORT:15432}/demo1"
+    url: "jdbc:postgresql://127.0.0.1:${PG_PORT:15432}/demo1"
     username: demo1
     password: demo1
 ```
 
-Compose and the API read `DB_POSTGRES_PORT` from the environment. Both use
+Compose and the API read `PG_PORT` from the environment. Both use
 `15432` when it is unset. If you [change the port](#overriding-host-ports-with-mise),
 run `mise pg:start` to apply the new mapping, then restart the API.
 When launching the API from an IDE,
@@ -827,7 +851,7 @@ class TestDatabaseConfig {
 
     @Bean
     @ServiceConnection
-    PostgreSQLContainer postgres(@Value("${POSTGRES_IMAGE:pgvector/pgvector:pg19}") String image) {
+    PostgreSQLContainer postgres(@Value("${PG_IMAGE:pgvector/pgvector:pg19}") String image) {
         return new PostgreSQLContainer(image);
     }
 }
@@ -845,7 +869,7 @@ free host port, so tests can run alongside the API. Flyway runs against the
 test database. The Compose volumes and database initialization script are
 specific to local development.
 
-Run `mise api:build` to test with the image selected by `POSTGRES_IMAGE`.
+Run `mise api:build` to test with the image selected by `PG_IMAGE`.
 If the variable is unset, Testcontainers uses the fallback in
 `TestDatabaseConfig.java`. The [CI workflow](.github/workflows/maven.yml)
 also uses this fallback unless you supply an override.
