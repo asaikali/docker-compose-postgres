@@ -3,8 +3,28 @@ java = "temurin-25" # Allow any Eclipse Temurin JDK 25 release (e.g., 25.0.4).
 jq = "latest"       # Use the newest jq installed by mise, or install the latest if missing.
 
 [env]
+# Keep the default project in the main checkout and isolate linked worktree volumes.
+COMPOSE_PROJECT_NAME = "docker-compose-postgres{% if config_root ~ '/.git' is file %}-{{ config_root | hash(len=12) }}{% endif %}"
 POSTGRES_IMAGE = "pgvector/pgvector:pg19"
-POSTGRES_HOST_PORT = "15432"
 POSTGRES_ADMIN_USER = "postgres"
 POSTGRES_ADMIN_PASSWORD = "password"
-PGADMIN_HOST_PORT = "15433"
+
+[settings]
+experimental = true
+
+[daemons_settings]
+namespace = "docker-compose-postgres"
+
+[daemons.db]
+run = "exec docker compose up"
+ready_cmd = "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U demo1 -d demo1"
+proxy = false
+# Reserve a consecutive pair for each worktree.
+ports.postgres = { auto = true, base = 15432, stride = 2 }
+ports.pgadmin = { auto = true, base = 15433, stride = 2 }
+
+[daemons.api]
+depends = ["db"]
+run = "exec env SERVER_PORT=$API_PORT ./mvnw spring-boot:run"
+port = { auto = true, base = 8080 }
+ready_cmd = "curl -fsS http://127.0.0.1:$API_PORT/actuator/health"

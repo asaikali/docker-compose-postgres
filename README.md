@@ -88,7 +88,7 @@ services:
       # The SQL below creates both databases with their own owners instead.
       # POSTGRES_DB: "demo1"
     ports:
-      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
+      - "127.0.0.1:${DB_POSTGRES_PORT:-15432}:5432"
     volumes:
       - postgres:/var/lib/postgresql
     configs:
@@ -169,16 +169,16 @@ to choose a different login for your checkout.
 
 Compose publishes PostgreSQL on `127.0.0.1:15432` so only applications on the
 workstation can connect through the published port. Using `15432` avoids conflicts
-with a local PostgreSQL installation on `5432`. Set `POSTGRES_HOST_PORT` to
+with a local PostgreSQL installation on `5432`. Set `DB_POSTGRES_PORT` to
 change the host port.
 
 ```yaml
 ports:
-  - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
+  - "127.0.0.1:${DB_POSTGRES_PORT:-15432}:5432"
 ```
 
 Open pgAdmin at [http://127.0.0.1:15433](http://127.0.0.1:15433).
-Set `PGADMIN_HOST_PORT` to change the host port while keeping the loopback binding.
+Set `DB_PGADMIN_PORT` to change the host port while keeping the loopback binding.
 pgAdmin connects directly to `postgres:5432` over the Compose network.
 If you use mise, [override the host ports in `mise.local.toml`](#overriding-host-ports-with-mise).
 
@@ -287,7 +287,7 @@ services:
       PGADMIN_CONFIG_CONSOLE_LOG_LEVEL: 30
       GUNICORN_ACCESS_LOGFILE: "/dev/null"
     ports:
-      - "127.0.0.1:${PGADMIN_HOST_PORT:-15433}:80"
+      - "127.0.0.1:${DB_PGADMIN_PORT:-15433}:80"
     volumes:
       - pgadmin:/var/lib/pgadmin
     configs:
@@ -525,23 +525,65 @@ mise pg:psql -- -U demo2 -d demo2 -c '\dx'
 Run `mise pg:psql --help` for task help or `mise pg:psql -- --help` for
 the PostgreSQL client's options.
 
-### Overriding host ports with mise
+### Running Compose as a mise daemon
 
-[`mise.toml`](mise.toml) sets the same host ports as [`compose.yaml`](compose.yaml)
-by default. PostgreSQL uses `15432` and pgAdmin uses `15433`.
-To change either port for your checkout, create `mise.local.toml` next to
-`mise.toml` in the repository root. Git ignores this file.
+This project enables experimental mise features. With a version of mise that
+supports [named ports on custom daemons](https://mise.jdx.dev/daemons/worktrees.html#named-ports-on-custom-daemons)
+and Pitchfork installed, you can run both services under one daemon.
 
-```toml
-[env]
-POSTGRES_HOST_PORT = "25434"
-PGADMIN_HOST_PORT = "25435"
+```sh
+mise daemons start db
+mise pg:status
+mise pg:admin
+mise daemons stop db
 ```
 
-Include only the ports you want to change. For mise tasks, values in
-`mise.local.toml` override `mise.toml`, and both files take precedence over
-variables passed on the command line. Run `mise pg:start` to apply the changes,
-even if the containers are already running.
+The daemon runs `docker compose up` in the foreground under Pitchfork. Use
+`mise pg:status` to see when both services are healthy. Stopping the
+daemon keeps the data volumes. The existing `mise pg:start` and `mise pg:stop`
+tasks still work independently for detached Compose runs.
+
+The main checkout uses PostgreSQL on `127.0.0.1:15432` and pgAdmin on
+`127.0.0.1:15433`. In a linked Git worktree, mise shifts both ports by twice
+the worktree slot, keeping each pair together. The Compose project name
+includes a hash of the worktree path so containers, networks and volumes
+stay separate. Use `mise exec -- docker compose ps` outside a mise-activated
+shell to select the right project. The demo API inherits the PostgreSQL port
+when launched with `mise api:start` or the `api` daemon.
+
+### Running the API as a mise daemon
+
+`mise daemons start api` starts `db` first, waits for PostgreSQL to accept
+TCP connections, then runs `./mvnw spring-boot:run`. The API is ready when
+`/actuator/health` succeeds. It uses port `8080` in the main checkout and
+a worktree-specific `API_PORT` in linked worktrees.
+
+```sh
+mise daemons start api
+mise exec -- sh -c 'curl -fsS "http://127.0.0.1:$API_PORT/quotes/4"'
+mise daemons stop api
+mise daemons stop db
+```
+
+### Overriding host ports with mise
+
+Mise exports `DB_POSTGRES_PORT` and `DB_PGADMIN_PORT` from the named ports
+in `[daemons.db]`. Compose, the API and the mise tasks use these values directly.
+To pin the ports in one checkout, copy the full daemon definition into
+`mise.local.toml` next to `mise.toml` and replace the automatic ports as shown.
+Git ignores this file.
+
+```toml
+[daemons.db]
+run = "exec docker compose up"
+ready_cmd = "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U demo1 -d demo1"
+proxy = false
+ports.postgres = 25434
+ports.pgadmin = 25435
+```
+
+Stop running daemons before editing the ports, then start them again.
+For detached runs, use `mise pg:start` to apply the changes.
 
 In a mise-activated shell, scripts and `docker compose up` also inherit these
 values. The `pg:status` and `pg:admin` tasks use `docker compose port` to look up
@@ -590,7 +632,7 @@ any overrides in `mise.local.toml`.
 
 The task checks the configuration first. If PostgreSQL and pgAdmin request
 the same TCP port on overlapping host addresses, choose different values for
-`POSTGRES_HOST_PORT` and `PGADMIN_HOST_PORT`. If a mapping is missing, check
+`DB_POSTGRES_PORT` and `DB_PGADMIN_PORT`. If a mapping is missing, check
 the service name and container port in [`pg:fix`](.mise/tasks/pg/fix) against
 `compose.yaml`.
 Either error stops the scan before the task offers to stop any containers.
@@ -688,7 +730,7 @@ and their `#MISE` descriptions to your Compose file.
 | Task namespace and command hints | `pg` | `redis` |
 | Compose service name | `postgres` | `cache` |
 | Container port passed to the helpers | `5432` | `6379` |
-| Host port override in Compose and `check_port` | `POSTGRES_HOST_PORT` | `REDIS_PORT` |
+| Host port override in Compose and `check_port` | `DB_POSTGRES_PORT` | `REDIS_PORT` |
 | Volume key passed to `project_volumes` | `postgres` | `cache_data` |
 | Health check in Compose | `pg_isready` | `redis-cli ping` |
 | Interactive client inside the container | `psql` | `redis-cli` |
@@ -738,12 +780,12 @@ The API and Flyway connect as `demo1`, the owner of the `demo1` database, using
 ```yaml
 spring:
   datasource:
-    url: "jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:15432}/demo1"
+    url: "jdbc:postgresql://127.0.0.1:${DB_POSTGRES_PORT:15432}/demo1"
     username: demo1
     password: demo1
 ```
 
-Compose and the API read `POSTGRES_HOST_PORT` from the environment. Both use
+Compose and the API read `DB_POSTGRES_PORT` from the environment. Both use
 `15432` when it is unset. If you [change the port](#overriding-host-ports-with-mise),
 run `mise pg:start` to apply the new mapping, then restart the API.
 When launching the API from an IDE,
