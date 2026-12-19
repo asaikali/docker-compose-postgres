@@ -115,8 +115,8 @@ The [initialization script](#inline-config-files) connects to `demo2` before
 enabling the extension. The sample API uses `demo1`, which has no vector extension.
 
 Compose and [Testcontainers](#testcontainers) both read `POSTGRES_IMAGE` and
-default to `pgvector/pgvector:pg19`. Set it in [`mise.toml`](mise.toml) for the
-project or in the `[env]` section of `mise.local.toml` for your checkout.
+independently default to `pgvector/pgvector:pg19`. Export `POSTGRES_IMAGE` in
+your shell or set it under `[env]` in `mise.local.toml` for your checkout.
 For example, to select a specific pgvector release for PostgreSQL 19, use
 `POSTGRES_IMAGE = "pgvector/pgvector:1.0.0-pg19"`.
 
@@ -142,12 +142,13 @@ for the distinction between `shared_memory_type` and `dynamic_shared_memory_type
 
 #### Database Credentials
 
-[`mise.toml`](mise.toml) sets `POSTGRES_ADMIN_USER` and `POSTGRES_ADMIN_PASSWORD`
-for mise tasks and scripts in an activated shell. Compose passes them to
-PostgreSQL as `POSTGRES_USER` and `POSTGRES_PASSWORD` and uses them to populate
-pgAdmin's [server definition and password file](#inline-config-files).
-Standalone Compose uses the same defaults. You can also export the two
-`POSTGRES_ADMIN_*` variables in your shell before running Compose.
+[`compose.yaml`](compose.yaml) defaults `POSTGRES_ADMIN_USER` to `postgres`
+and `POSTGRES_ADMIN_PASSWORD` to `password` for both standalone and mise
+daemon runs. Compose passes the values to PostgreSQL as `POSTGRES_USER` and
+`POSTGRES_PASSWORD` and uses them to populate pgAdmin's
+[server definition and password file](#inline-config-files).
+To override them, export both variables in your shell or
+[set them in `mise.local.toml`](#overriding-administrator-credentials-with-mise).
 
 The [PostgreSQL image](https://github.com/docker-library/docs/blob/master/postgres/README.md)
 creates the administrator when it initializes an empty data directory.
@@ -591,7 +592,7 @@ the ports the running containers actually use.
 
 ### Overriding administrator credentials with mise
 
-Before the first `mise pg:start`, add the settings you want to override to
+Before starting the database for the first time, add your overrides to
 the `[env]` section of `mise.local.toml` in the repository root. Git ignores
 this file.
 
@@ -615,7 +616,8 @@ Choose credentials that work with both formats.
 
 If you already have PostgreSQL data, follow the
 [existing volume instructions](#existing-volumes) before changing the credentials.
-Run `mise pg:start` to start both services and `mise pg:admin` to open pgAdmin.
+Run `mise daemons start db` or `mise pg:start` to start both services. Once
+pgAdmin is healthy, run `mise pg:admin` to open it.
 The PostgreSQL administrator login is separate from pgAdmin's own
 `PGADMIN_DEFAULT_EMAIL` and `PGADMIN_DEFAULT_PASSWORD`.
 
@@ -843,10 +845,10 @@ free host port, so tests can run alongside the API. Flyway runs against the
 test database. The Compose volumes and database initialization script are
 specific to local development.
 
-Run `mise api:build` to test with the image configured in mise. The
-[CI workflow](.github/workflows/maven.yml) loads the project environment from
-`mise.toml` before running Maven. Outside mise, export `POSTGRES_IMAGE` to
-override the default for both Compose and Maven.
+Run `mise api:build` to test with the image selected by `POSTGRES_IMAGE`.
+If the variable is unset, Testcontainers uses the fallback in
+`TestDatabaseConfig.java`. The [CI workflow](.github/workflows/maven.yml)
+also uses this fallback unless you supply an override.
 
 ## Appendix
 

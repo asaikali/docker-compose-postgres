@@ -5,9 +5,6 @@ jq = "latest"       # Use the newest jq installed by mise, or install the latest
 [env]
 # Keep the default project in the main checkout and isolate linked worktree volumes.
 COMPOSE_PROJECT_NAME = "docker-compose-postgres{% if config_root ~ '/.git' is file %}-{{ config_root | hash(len=12) }}{% endif %}"
-POSTGRES_IMAGE = "pgvector/pgvector:pg19"
-POSTGRES_ADMIN_USER = "postgres"
-POSTGRES_ADMIN_PASSWORD = "password"
 
 [settings]
 experimental = true
