@@ -12,6 +12,10 @@ For the optional Spring Boot sample and its tests, run `mise install` to install
 the JDK and `jq` specified in [`mise.toml`](mise.toml). The Maven Wrapper
 downloads Maven for you.
 
+With mise, [each checkout gets its own Compose project](#compose-projects-by-checkout).
+Use the same environment for startup and shutdown. Outside a mise-activated
+shell, prefix the Compose commands below with `mise exec --` to use that project.
+
 Compose binds both PostgreSQL and pgAdmin to `127.0.0.1` for local development.
 Keep pgAdmin local because it provides administrator access to PostgreSQL without a login.
 
@@ -459,11 +463,11 @@ The `pgadmin_servers` config tells pgAdmin to connect to the administrative
 
 #### Network
 
-Docker compose will automatically create a single network that all the containers will be connected
-to and register them in DNS using the docker compose service name. This means that the pgAdmin
-container can find the postgres server using its docker-compose service name which is `postgres`.
-Docker compose derives the network name from the directory name containing the
-`compose.yaml` file. In this example the network name is `docker-compose-postgres_default`.
+Compose creates a network named `<project>_default` and registers each service
+in DNS. Within that network, pgAdmin always reaches PostgreSQL at `postgres:5432`.
+By default, Compose derives the [project name](https://docs.docker.com/compose/how-tos/project-name/)
+from the directory containing `compose.yaml`. With mise, the
+[project name includes a hash of the checkout path](#compose-projects-by-checkout).
 
 ## Using mise
 
@@ -477,6 +481,59 @@ Docker compose derives the network name from the directory name containing the
 | `lsof` (optional) | Identify local processes listening on busy ports. |
 | Bash inside the PostgreSQL container | Format the connection details printed by `pg:status` and `pg:start`. The supplied image includes Bash. |
 | JDK | Only the demo API tasks. Run `mise install` to use the JDK from [`mise.toml`](mise.toml). |
+
+### Compose projects by checkout
+
+[`mise.toml`](mise.toml) sets two variables for every checkout, including
+ordinary clones, linked Git worktrees and copies without a `.git` directory.
+
+```toml
+[env]
+PROJECT_ROOT_HASH = "p{{ config_root | canonicalize | hash(algorithm='sha256', len=7) }}"
+COMPOSE_PROJECT_NAME = "docker-compose-postgres-{{ env.PROJECT_ROOT_HASH }}"
+```
+
+For example, `/workspace/docker-compose-postgres` gets the project name
+`docker-compose-postgres-p8baa7ad`. Compose uses it to name the containers,
+network and both data volumes. The databases inside PostgreSQL keep their
+names, `demo1` and `demo2`. Switching branches keeps the same data. Moving
+the checkout to a new path normally selects fresh volumes.
+
+Check the active names and containers from any directory in the checkout.
+
+```sh
+mise exec -- env | grep -E '^(PROJECT_ROOT_HASH|COMPOSE_PROJECT_NAME)='
+mise exec -- docker compose ps
+```
+
+**Host ports are separate.** Mise offsets ports for linked worktrees.
+Two ordinary clones still request the same default ports. To run both at
+once, [override the host ports](#overriding-host-ports-with-mise) in one clone.
+
+See [Per-checkout resource naming](per-checkout-resource-naming.md) for the
+`PROJECT_ROOT_HASH` contract, design choices, collision probabilities and
+reference implementations.
+
+### Git worktrees
+
+Mise also exports two Git-specific variables for tasks and scripts.
+They are independent of the Compose project name.
+
+| Variable | Main checkout | Linked worktree |
+| --- | --- | --- |
+| `GIT_WORKTREE_IS_LINKED` | `false` | `true` |
+| `GIT_WORKTREE_NAME` | Empty string | Git's worktree ID, such as `review` |
+
+```sh
+if [ "$GIT_WORKTREE_IS_LINKED" = true ]; then
+    printf 'Linked worktree %s\n' "$GIT_WORKTREE_NAME"
+fi
+```
+
+[Git assigns each linked worktree a unique ID within the repository](https://git-scm.com/docs/git-worktree#_details).
+For example, two directories named `review` can have IDs `review` and `review1`.
+The ID stays the same when you switch branches or detach HEAD.
+Run `mise exec -- env | grep '^GIT_WORKTREE_'` to see both values.
 
 ### Demo API
 
@@ -570,10 +627,9 @@ tasks still work independently for detached Compose runs.
 
 The main checkout uses PostgreSQL on `127.0.0.1:15432` and pgAdmin on
 `127.0.0.1:15433`. In a linked Git worktree, mise shifts both ports by twice
-the worktree slot, keeping each pair together. The Compose project name
-includes a hash of the worktree path so containers, networks and volumes
-stay separate. Use `mise exec -- docker compose ps` outside a mise-activated
-shell to select the right project. The demo API inherits the PostgreSQL port
+the worktree slot, keeping each pair together. The daemon uses the same
+[checkout-specific Compose project](#compose-projects-by-checkout) as the
+`pg:*` tasks. The demo API inherits the PostgreSQL port
 when launched with `mise api:start` or the `api` daemon.
 
 ### Running the API as a mise daemon
@@ -606,6 +662,10 @@ proxy = false
 port = 25434
 ports.admin = 25435
 ```
+
+If both clones run the API daemon, copy `[daemons.api]` from `mise.toml` into
+the same local file and change its `port` to an unused value such as `8081`.
+For the foreground task, use `SERVER_PORT=8081 mise api:start`.
 
 Stop running daemons before editing the ports, then start them again.
 For detached runs, use `mise pg:start` to apply the changes.

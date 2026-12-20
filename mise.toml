@@ -2,9 +2,25 @@
 java = "temurin-25" # Allow any Eclipse Temurin JDK 25 release (e.g., 25.0.4).
 jq = "latest"       # Use the newest jq installed by mise, or install the latest if missing.
 
+[vars]
+# Linked worktrees, submodules and checkouts with a separate Git directory use a .git file.
+has_gitfile = "{{ config_root ~ '/.git' is file }}"
+
 [env]
-# Keep the default project in the main checkout and isolate linked worktree volumes.
-COMPOSE_PROJECT_NAME = "docker-compose-postgres{% if config_root ~ '/.git' is file %}-{{ config_root | hash(len=12) }}{% endif %}"
+# Scope Compose resources to the checkout path, including ordinary clones.
+PROJECT_ROOT_HASH = "p{{ config_root | canonicalize | hash(algorithm='sha256', len=7) }}"
+COMPOSE_PROJECT_NAME = "docker-compose-postgres-{{ env.PROJECT_ROOT_HASH }}"
+
+# Git stores commondir in the linked worktree's private directory, named after its ID.
+# Escape literal dollar signs before mise expands environment references.
+  = """\
+  {% if vars.has_gitfile == 'true' %}\
+    {% set git_dir = exec(command='git rev-parse --resolve-git-dir .git') %}\
+    {% if git_dir ~ '/commondir' is file %}\
+      {{ git_dir | basename | replace(from='$', to='$$') }}\
+    {% endif %}\
+  {% endif %}"""
+GIT_WORKTREE_IS_LINKED = "{{ env.GIT_WORKTREE_NAME != '' }}"
 
 [settings]
 experimental = true
