@@ -117,7 +117,7 @@ EOF
 #   local_listeners "$ports" "$matches"
 
 # configured_ports SERVICE:CONTAINER_PORT [SERVICE:CONTAINER_PORT ...]
-# Print a JSON array of published TCP mappings from the resolved Compose file.
+# Print a JSON array of service names and their published TCP mappings.
 # This works before containers exist. Supply the same environment overrides as
 # at startup. Each entry includes published (host port) and optional host_ip.
 # Fail before scanning running containers if a requested mapping is missing or
@@ -134,7 +134,7 @@ configured_ports() {
             ] |
             if length == 0 then
                 fail("No published TCP mapping for \($request). Check the service name and container port.")
-            else .[] + {request: $request} end;
+            else .[] + {request: $request, service: $service} end;
 
         # An omitted address covers all interfaces. Explicit wildcards cover
         # only addresses in their own IP family.

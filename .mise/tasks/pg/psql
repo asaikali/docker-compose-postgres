@@ -14,6 +14,7 @@ fi
 flags=-i
 if [ -t 0 ] && [ -t 1 ]; then
     flags=-it
+    set_terminal_title "psql"
 fi
 
 exec docker exec "$flags" "$container" sh -c '

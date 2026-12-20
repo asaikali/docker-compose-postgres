@@ -1,0 +1,60 @@
+#!/bin/sh
+#MISE description="Check Docker, Compose, volumes and host ports without making changes"
+#MISE tools={jq="latest"}
+set -eu
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/terminal.sh"
+. "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
+
+heading "PostgreSQL environment"
+command -v docker >/dev/null 2>&1 || die "Install Docker with the Compose plugin."
+compose=$(docker compose version --short) || die "Docker Compose is unavailable."
+engine=$(docker info --format '{{.ServerVersion}}') ||
+    die "Cannot reach Docker. Check the daemon and your Docker context."
+success "  Docker      $engine"
+success "  Compose     $compose"
+
+project=$(docker compose config --format json | jq -er '.name | select(length > 0)') ||
+    die "Check the Compose configuration and environment overrides."
+info "  Project     $project"
+volumes=$(project_volumes postgres pgadmin) ||
+    die "Cannot inspect project volumes. Check 'docker compose volumes --help' for --quiet."
+if [ -n "$volumes" ]; then
+    for volume in $volumes; do
+        info "  Volume      $volume"
+    done
+else
+    info "  Volumes     No managed volumes yet."
+fi
+
+heading "Host ports"
+ports=$(configured_ports postgres:5432 pgadmin:80)
+printf '%s\n' "$ports" | jq -r '.[] | "  \(.service)\t\(.host_ip // "*"):\(.published)"'
+ours=$(container_id --all postgres pgadmin)
+matches=$(conflicting_containers "$ports")
+ids=$(printf '%s\n' "$matches" | jq -r 'keys[]')
+conflict=false
+for id in $ids; do
+    name=$(docker container inspect --format '{{.Name}}' "$id")
+    numbers=$(printf '%s\n' "$matches" | jq -r --arg id "$id" '.[$id] | join(", ")')
+    if printf '%s\n' "$ours" | grep -Fxq "$id"; then
+        info "  TCP $numbers in use by this project (${name#/})."
+    else
+        error "  TCP $numbers in use by another container (${name#/})."
+        conflict=true
+    fi
+done
+
+listeners=$(local_listeners "$ports" "$matches") || {
+    case $? in
+        2) warn "Local process check skipped. Install lsof to check non-Docker listeners." ;;
+        *) die "Cannot inspect local TCP listeners." ;;
+    esac
+}
+if [ -n "$listeners" ]; then
+    error "$listeners"
+    conflict=true
+fi
+if [ "$conflict" = true ]; then
+    die "Port conflict detected. Run 'mise pg:fix' or choose different host ports."
+fi
+success "No port conflicts detected."

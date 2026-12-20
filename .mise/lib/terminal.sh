@@ -12,12 +12,11 @@
 #   exec ./mvnw spring-boot:run
 
 # set_terminal_title "title"
-# Ask the terminal to set its window or tab title using the OSC 0 escape
-# sequence. Skip redirected output and dumb terminals. The shell or terminal
-# controls whether the title changes back when the task finishes.
+# Include the checkout hash when available. Skip redirected output and dumb
+# terminals. The shell or terminal controls whether the title changes back.
 set_terminal_title() {
     if [ -t 1 ] && [ "${TERM:-}" != dumb ]; then
-        printf '\033]0;%s\007' "$1"
+        printf '\033]0;%s\007' "$1${PROJECT_ROOT_HASH:+ · $PROJECT_ROOT_HASH}"
     fi
 }
 

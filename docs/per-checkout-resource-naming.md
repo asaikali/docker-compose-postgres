@@ -20,7 +20,7 @@ path and compute the hash without invoking Git or a shell. The value is
 available to mise tasks, daemons, activated shells and `mise exec` commands.
 From anywhere in the checkout, run `mise exec -- printenv PROJECT_ROOT_HASH`.
 
-See [Compose projects by checkout](README.md#compose-projects-by-checkout)
+See [Compose projects by checkout](../README.md#compose-projects-by-checkout)
 for this repository's volume and port settings.
 
 ## Contract
