@@ -32,7 +32,8 @@ set it before the first startup. If you already have a database volume, see
    containers while keeping both data volumes.
 
 The [optional mise tasks](#using-mise) manage PostgreSQL and pgAdmin and let you
-build and run the demo API.
+build and run the demo API. To start the whole stack with one command or give
+each worktree its own local HTTPS URL, see [mise and Pitchfork](mise-and-pitchfork.md).
 
 Check out my blog [adibsaikali.com](https://adibsaikali.com) for a nice directory of other samples
 and technical posts. Full details of how the sample works below.
@@ -471,11 +472,22 @@ from the directory containing `compose.yaml`. With mise, the
 
 ## Using mise
 
+Mise reads [`mise.toml`](mise.toml) to select tools, set checkout-specific
+names and ports, and run [tasks](.mise/tasks). For example, `mise pg:start`
+starts the containers in the background and exits once they're ready.
+
+For long-running processes, mise uses **Pitchfork** as a supervisor.
+`mise daemons start api` starts PostgreSQL and pgAdmin, waits for PostgreSQL,
+then starts Spring Boot. The [mise and Pitchfork guide](mise-and-pitchfork.md)
+explains how the pieces fit together, how to install Pitchfork and how to
+[enable local HTTPS](mise-and-pitchfork.md#optional-local-https).
+
 ### Prerequisites
 
 | Tool | When you need it |
 | --- | --- |
 | mise and a POSIX shell (`sh`) | All tasks. On Windows, use WSL with Docker Desktop integration enabled. |
+| [Pitchfork](mise-and-pitchfork.md#install-the-tools) | The `mise daemons` workflow. The `pg:*` and `api:*` tasks work independently. |
 | Docker with Compose | All `pg:*` tasks. Integration tests only need Docker. For `pg:clean`, check that `docker compose volumes --help` lists the `--quiet` option. |
 | `jq` | `pg:clean`, `pg:fix` and `pg:start` declare it as a task dependency, so mise supplies it even when you copy only the PostgreSQL tasks and libraries. |
 | `lsof` (optional) | Identify local processes listening on busy ports. |
@@ -632,9 +644,9 @@ the PostgreSQL client's options.
 
 ### Running Compose as a mise daemon
 
-This project enables experimental mise features. With a version of mise that
-supports [named ports on custom daemons](https://mise.jdx.dev/daemons/worktrees.html#named-ports-on-custom-daemons)
-and Pitchfork installed, you can run both services under one daemon.
+The `pg` daemon runs PostgreSQL and pgAdmin together. Once you've
+[set up Pitchfork](mise-and-pitchfork.md#install-the-tools), run these
+commands from the checkout you want to use.
 
 ```sh
 mise daemons start pg
