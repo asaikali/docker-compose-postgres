@@ -514,27 +514,6 @@ See [Per-checkout resource naming](per-checkout-resource-naming.md) for the
 `PROJECT_ROOT_HASH` contract, design choices, collision probabilities and
 reference implementations.
 
-### Git worktrees
-
-Mise also exports two Git-specific variables for tasks and scripts.
-They are independent of the Compose project name.
-
-| Variable | Main checkout | Linked worktree |
-| --- | --- | --- |
-| `GIT_WORKTREE_IS_LINKED` | `false` | `true` |
-| `GIT_WORKTREE_NAME` | Empty string | Git's worktree ID, such as `review` |
-
-```sh
-if [ "$GIT_WORKTREE_IS_LINKED" = true ]; then
-    printf 'Linked worktree %s\n' "$GIT_WORKTREE_NAME"
-fi
-```
-
-[Git assigns each linked worktree a unique ID within the repository](https://git-scm.com/docs/git-worktree#_details).
-For example, two directories named `review` can have IDs `review` and `review1`.
-The ID stays the same when you switch branches or detach HEAD.
-Run `mise exec -- env | grep '^GIT_WORKTREE_'` to see both values.
-
 ### Demo API
 
 The [API tasks](.mise/tasks/api) use the project's Maven Wrapper.
