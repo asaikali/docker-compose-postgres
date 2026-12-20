@@ -10,9 +10,6 @@ jq = "latest"       # Use the newest jq installed by mise, or install the latest
 PROJECT_ROOT_HASH = "p{{ config_root | canonicalize | hash(algorithm='sha256', len=7) }}"
 COMPOSE_PROJECT_NAME = "docker-compose-postgres-{{ env.PROJECT_ROOT_HASH }}"
 
-[daemons_settings]
-namespace = "docker-compose-postgres"
-
 [daemons.pg]
 run = "exec docker compose up"
 ready_cmd = "docker compose exec -T postgres pg_isready -h 127.0.0.1 -U demo1 -d demo1"
