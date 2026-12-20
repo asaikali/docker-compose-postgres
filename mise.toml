@@ -20,6 +20,6 @@ ports.admin = { auto = true, base = 15433, stride = 2 }
 
 [daemons.api]
 depends = ["pg"]
-run = "exec env SERVER_PORT=$API_PORT ./mvnw spring-boot:run"
+run = "exec ./mvnw spring-boot:run"
 port = { auto = true, base = 8080 }
 ready_cmd = "curl -fsS http://127.0.0.1:$API_PORT/actuator/health"

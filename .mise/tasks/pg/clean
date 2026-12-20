@@ -8,7 +8,12 @@ set -eu
 . "${MISE_PROJECT_ROOT:?}/.mise/lib/docker.sh"
 
 if [ "$#" -eq 0 ]; then
-    confirm "Remove the containers and permanently delete PostgreSQL data and pgAdmin settings?" || {
+    project=${COMPOSE_PROJECT_NAME:-}
+    if [ -z "$project" ] && [ -t 0 ]; then
+        project=$(docker compose config --format json | jq -er '.name | select(length > 0)') ||
+            die "Cannot determine the Compose project name."
+    fi
+    confirm "Remove containers and permanently delete PostgreSQL data and pgAdmin settings for '$project'?" || {
         case $? in
             1) info "Cleanup cancelled."; exit 0 ;;
             *) die "Cleanup requires confirmation. For automation, run 'mise pg:clean --force'." ;;

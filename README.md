@@ -514,13 +514,50 @@ See [Per-checkout resource naming](per-checkout-resource-naming.md) for the
 `PROJECT_ROOT_HASH` contract, design choices, collision probabilities and
 reference implementations.
 
+### Working in a linked Git worktree
+
+From the main checkout, create a worktree and start the API with its database.
+Mise gives each worktree its own daemon IDs and assigns its ports automatically.
+Use the short names `pg` and `api` inside either checkout.
+
+```sh
+main_checkout=$(pwd -P)
+git worktree add -b feature-123 ../feature-123
+cd ../feature-123
+mise daemons start api
+mise daemons ls
+mise daemons urls
+mise pg:status
+```
+
+When you're done, commit your changes and stop the daemons from the worktree root.
+
+```sh
+mise daemons stop
+```
+
+**To discard the worktree's database and pgAdmin settings**, run `mise pg:clean`
+now and check the project name before confirming. Skip that step to keep the
+volumes. In the same shell, remove the containers, network and worktree.
+
+```sh
+mise exec -- docker compose down
+cd "$main_checkout"
+git worktree remove ../feature-123
+mise daemons prune --dry-run
+```
+
+Check the preview before running `mise daemons prune`. It can delete daemon
+state and data for other projects and worktrees you've removed. It leaves
+Docker Compose volumes alone.
+
 ### Demo API
 
 The [API tasks](.mise/tasks/api) use the project's Maven Wrapper.
 
 | Command | Maven Wrapper goals | Effect |
 | --- | --- | --- |
-| `mise api:start` | `spring-boot:run` | Run the [demo API](http://127.0.0.1:8080/) in the foreground. Press Ctrl+C to stop. |
+| `mise api:start` | `spring-boot:run` | Run the demo API in the foreground on this checkout's port. Press Ctrl+C to stop. |
 | `mise api:build` | `verify` | Run the tests and package the executable JAR in `target/`. |
 | `mise api:clean` | `clean` | Remove Maven build output from `target/`. |
 
@@ -531,6 +568,11 @@ cannot connect to the database.
 mise pg:start
 mise api:start
 ```
+
+Spring Boot reads `API_PORT` from the environment and defaults to `8080`.
+Mise assigns the same port to the foreground task and the API daemon in
+each checkout. Run `mise exec -- printenv API_PORT` to see the port for
+your worktree.
 
 Ctrl+C stops the API and leaves PostgreSQL and pgAdmin running. Use
 `mise pg:stop` when you're done with them.
@@ -546,7 +588,7 @@ On WSL, `pg:admin` uses `wslview` or
 | Command | Effect |
 | --- | --- |
 | `mise pg:start` | Start PostgreSQL and pgAdmin and wait until they're ready. |
-| `mise pg:status` | Show service health and connection details. |
+| `mise pg:status` | Show the checkout, Compose project, service health and connection details. |
 | `mise pg:fix` | Find port conflicts and offer to stop conflicting containers. |
 | `mise pg:logs` | Follow PostgreSQL and pgAdmin logs. Press Ctrl+C to exit and leave the services running. |
 | `mise pg:psql` | Run `psql` inside the PostgreSQL container. |
@@ -559,7 +601,9 @@ On WSL, `pg:admin` uses `wslview` or
 and pgAdmin must respond to an HTTP request at `/misc/ping`. If startup fails,
 run `mise pg:status` to check each service and `mise pg:logs` to investigate.
 
-`pg:status` reports the current state without waiting. It shows the JDBC URL and
+`pg:status` prints the checkout path, root hash and Compose project name.
+The API URL shows the configured port even when the API is stopped.
+The task reports database and pgAdmin health without waiting. It shows the JDBC URL and
 `psql` command when PostgreSQL is healthy and the browser URL when pgAdmin is
 healthy. A successful `pg:start` prints the same details. A stopped or starting
 service appears as `not ready`. If Docker cannot report health or a healthy
@@ -642,9 +686,11 @@ port = 25434
 ports.admin = 25435
 ```
 
-If both clones run the API daemon, copy `[daemons.api]` from `mise.toml` into
+If both clones run the API, copy `[daemons.api]` from `mise.toml` into
 the same local file and change its `port` to an unused value such as `8081`.
-For the foreground task, use `SERVER_PORT=8081 mise api:start`.
+For a one-off foreground override, use `SERVER_PORT=8081 mise api:start`.
+Keep `SERVER_PORT` unset for the daemon so its health check uses the same
+port as Spring Boot.
 
 Stop running daemons before editing the ports, then start them again.
 For detached runs, use `mise pg:start` to apply the changes.
@@ -717,7 +763,8 @@ the ports or choosing different ones, run `mise pg:start` again.
 
 Run `mise pg:stop` to keep your data. To remove both containers and
 **permanently delete PostgreSQL data and pgAdmin settings**, run
-`mise pg:clean`. Type `y` or `yes` to confirm, or press Enter to cancel.
+`mise pg:clean`. Check the Compose project name in the prompt. Type `y` or
+`yes` to confirm, or press Enter to cancel.
 Cleanup leaves external volumes and volumes from earlier names in place.
 
 Without an interactive terminal, `pg:clean` exits with an error before making
