@@ -201,6 +201,27 @@ your worktree.
 Ctrl+C stops the API and leaves PostgreSQL and pgAdmin running. Use
 `mise pg:stop` when you're done with them.
 
+### Running the CI checks locally
+
+Start Docker and use a Compose version that supports `docker compose volumes --quiet`.
+The checks use Git, Bash, curl and shasum. From the repository root, use mise
+to install JDK 25 and jq and run the checks.
+
+```sh
+mise install
+mise exec shellcheck -- shellcheck -x .mise/tasks/*/* .mise/lib/*.sh tests/compose.sh
+mise exec -- docker compose config --quiet
+mise exec -- ./mvnw -B package
+mise exec -- tests/compose.sh
+```
+
+Maven runs the [Testcontainers tests](docs/spring-boot-integration.md#testcontainers)
+and builds the API JAR. The [Compose test](tests/compose.sh) starts PostgreSQL
+and pgAdmin in two temporary Git worktrees, checks database ownership and
+pgvector, and runs the JAR against one worktree. It removes the other stack's
+data and checks that the API still returns the expected quote. The script
+cleans up its temporary projects on exit.
+
 ### Running the stack with Pitchfork
 
 After [installing Pitchfork](docs/mise-and-pitchfork.md#install-the-tools),

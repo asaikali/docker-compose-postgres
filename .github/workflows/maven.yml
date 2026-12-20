@@ -9,6 +9,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
     - uses: actions/checkout@v4
@@ -21,8 +22,18 @@ jobs:
     - name: Load project environment from mise.toml
       uses: jdx/mise-action@v5
       with:
-        install: false
+        install_args: jq
         add_shims_to_path: false
         env: true
+    - name: Check mise tasks, shell helpers and integration script
+      run: mise exec shellcheck -- shellcheck -x .mise/tasks/*/* .mise/lib/*.sh tests/compose.sh
+    # The runner's bundled Compose may predate "compose volumes --quiet".
+    - uses: docker/setup-compose-action@v2
+      with:
+        version: latest
+    - name: Validate Compose configuration
+      run: docker compose config --quiet
     - name: Build with Maven
       run: ./mvnw -B package
+    - name: Test Compose and API isolation across linked worktrees
+      run: tests/compose.sh
